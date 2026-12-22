@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "umbra/osm_loader.hpp"
+#include "umbra/surface_heat.hpp"
 #include "umbra/walk_planner.hpp"
 
 namespace umbra {
@@ -45,6 +46,11 @@ TEST(WalkLoader, BuildsPedestrianNetwork) {
   // Covered walkways are flagged; ordinary ones are not.
   EXPECT_TRUE(find_edge(g, 4, 5)->covered());
   EXPECT_FALSE(find_edge(g, 1, 4)->covered());
+  // Surfaces: tagged, or the default for the way type.
+  EXPECT_EQ(edge_surface(*find_edge(g, 1, 2)), Surface::kAsphalt);    // street
+  EXPECT_EQ(edge_surface(*find_edge(g, 1, 4)), Surface::kConcrete);   // sidewalk
+  EXPECT_EQ(edge_surface(*find_edge(g, 2, 5)), Surface::kVegetated);  // surface=grass
+  EXPECT_TRUE(find_edge(g, 4, 5)->covered()) << "surface bits leave the other flags alone";
 }
 
 TEST(WalkLoader, DriveModeIgnoresFootways) {
@@ -282,6 +288,46 @@ TEST_F(WalkOptionsTest, ComparesDepartureTimes) {
   EXPECT_TRUE(options[1].sun.is_up());
   EXPECT_DOUBLE_EQ(options[1].sun_strength, 0.5);
   EXPECT_TRUE(options[0].found && options[1].found);
+}
+
+TEST_F(WalkOptionsTest, DogSafeWalksAvoidHotPavement) {
+  // Direct: 50 m of concrete in full sun. Detour: 120 m of grass.
+  auto planner = make(surface_flags(Surface::kConcrete), surface_flags(Surface::kVegetated));
+  WalkOptions options{kWinterNoon, ShadePreference::kShortest};
+  options.surface_heat = SurfaceHeatInput{42.8, 950.0};
+
+  // Without the option the route is unchanged, but the heat is reported.
+  WalkPlan plan = planner->plan(at(0, 0), at(50, 0), options);
+  EXPECT_NEAR(plan.preferred.route.search.length_m, 50.0, 0.5);
+  EXPECT_NEAR(plan.preferred.hot_length_m, 50.0, 0.5);
+  ASSERT_TRUE(plan.preferred.max_surface_c);
+  EXPECT_NEAR(*plan.preferred.max_surface_c, surface_temperature_c(Surface::kConcrete, *options.surface_heat, false),
+              1e-9);
+
+  options.avoid_hot_surfaces = true;  // 50 m x (1 + 4) > 120 m
+  plan = planner->plan(at(0, 0), at(50, 0), options);
+  EXPECT_NEAR(plan.preferred.route.search.length_m, 120.0, 0.5);
+  EXPECT_DOUBLE_EQ(plan.preferred.hot_length_m, 0.0);
+  EXPECT_NEAR(plan.shortest.route.search.length_m, 50.0, 0.5) << "the comparison route ignores the heat";
+
+  // A cool day: nothing is hot, so the direct path wins.
+  options.surface_heat = SurfaceHeatInput{15.0, 500.0};
+  EXPECT_NEAR(planner->plan(at(0, 0), at(50, 0), options).preferred.route.search.length_m, 50.0, 0.5);
+
+  // Without weather the temperature is unknown and the option does nothing.
+  options.surface_heat.reset();
+  plan = planner->plan(at(0, 0), at(50, 0), options);
+  EXPECT_NEAR(plan.preferred.route.search.length_m, 50.0, 0.5);
+  EXPECT_FALSE(plan.preferred.max_surface_c);
+}
+
+TEST_F(WalkOptionsTest, PavementStaysHotAfterSunset) {
+  auto planner = make(surface_flags(Surface::kAsphalt), surface_flags(Surface::kVegetated));
+  WalkOptions options{kWinterNight, ShadePreference::kShortest};
+  options.surface_heat = SurfaceHeatInput{38.0, effective_irradiance(0, 900, 0)};  // sun set an hour ago
+  options.avoid_hot_surfaces = true;
+  const WalkPlan plan = planner->plan(at(0, 0), at(50, 0), options);
+  EXPECT_NEAR(plan.preferred.route.search.length_m, 120.0, 0.5);
 }
 
 TEST(WaterLoader, ParsesPublicWaterPoints) {

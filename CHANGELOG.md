@@ -5,6 +5,13 @@ All notable changes to Umbra. Dates are in UTC.
 ## [Unreleased]
 
 ### Added
+- **Offline maps:** the trip endpoints compiled to WebAssembly (Emscripten) and run in a Web Worker,
+  so drives and shaded walks work with no connection after a 21 MB download in Settings; answers
+  are identical to the server's. Server: `/map-data/{name}.json` and `offline` in `/api/info`;
+  `scripts/build_wasm.sh`, a CI job and a Docker build stage.
+- **Dog-safe walks (pavement heat):** walkway surfaces from OSM, surface temperatures from air
+  temperature and sunshine (Open-Meteo global irradiance, with heat kept after sunset), the share of
+  each walk on pavement over 125 °F and its hottest surface, and an option to avoid it.
 - **Maps-app interface:** full-screen map with a floating search bar, screens with their own URLs
   (place, directions, steps, options, best time, navigation, settings, account, safety, help, about),
   a bottom sheet on phones and a side panel on desktop, 2-3 **route choices** (penalty method for
@@ -37,6 +44,8 @@ All notable changes to Umbra. Dates are in UTC.
   installable web app (PWA), Dockerfile, CodeQL and Dependabot.
 
 ### Fixed
+- Two GCC 15 warnings in the tests (a dangling `else` around a GoogleTest macro, a possible null
+  dereference GCC could not rule out); GoogleTest's own warnings are silenced for its targets only.
 - Switching between Drive and Walk no longer starts the walk from the drive route's road: the points
   you choose (your location, a map click) are kept, and each mode snaps them to its own network.
   A dotted line links your point to the route where they differ.
@@ -44,6 +53,14 @@ All notable changes to Umbra. Dates are in UTC.
   instead of reusing the last known position, which could be stale.
 
 ### Changed
+- CI: any compiler warning now fails the build; one retry for transient dependency downloads;
+  superseded runs are cancelled; read-only permissions and job time limits; actions updated
+  (checkout v7, setup-node v7, CodeQL v4) off the deprecated Node.js 20; Dependabot groups action
+  updates into one pull request.
+- Removed unused code: `SearchIndex::vocabulary_size()`, `TripAssistant::model()`,
+  `WeatherService::location()`, `api.exportUrl` and three unused element ids.
+- The trip endpoints moved into an HTTP-free library (`umbra_query`, `trip_endpoint()`) shared by
+  the server and the offline engine; the CSP allows `'wasm-unsafe-eval'` (WebAssembly only).
 - The HTTP layer is split into a shared query layer used by both the API and the assistant.
 - Weather and traffic share one cache (`CachedResource`) with refresh, back-off and max age.
 

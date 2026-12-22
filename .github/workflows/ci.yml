@@ -5,10 +5,20 @@ on:
     branches: [main]
   pull_request:
 
+# Read-only token: CI only builds and tests.
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     name: ${{ matrix.os }} · ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -16,7 +26,7 @@ jobs:
         preset: [release, debug]   # debug = AddressSanitizer + UBSan
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
@@ -28,15 +38,19 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja libsodium
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Any compiler warning fails the build. Configuring downloads the pinned C++
+      # dependencies; one retry absorbs a transient download error from github.com.
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: |
+          configure() { cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON; }
+          configure || { echo "::warning::Configure failed, retrying once (dependency download)"; sleep 20; configure; }
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }} --parallel
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Unit tests (C++ and web)
         run: ctest --preset ${{ matrix.preset }}
@@ -45,11 +59,28 @@ jobs:
         if: matrix.preset == 'release'
         run: ./build/release/umbra_bench data/tempe.osm.json 200
 
+  wasm:
+    name: WebAssembly engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # The pinned Emscripten Docker image; warnings fail the build here too.
+      - name: Build
+        run: scripts/build_wasm.sh -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+
+      - name: Check the output works under the strict CSP (no eval)
+        run: |
+          test -s web/offline/umbra-engine.wasm
+          ! grep -qE 'eval\(|new Function' web/offline/umbra-engine.mjs
+
   docker:
     name: Docker image
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build image
         run: docker build -t umbra .
@@ -60,5 +91,8 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:8080/api/health && break; sleep 1; done
           curl -sf "localhost:8080/api/search?q=hayden%20library" | grep -q '"kind":"building"'
           curl -sf "localhost:8080/api/info" | grep -q '"accounts":true'
+          curl -sf "localhost:8080/api/info" | grep -q '"offline":{"bytes":[0-9]*,"engine":true'
+          curl -sfI localhost:8080/offline/umbra-engine.wasm | grep -qi 'application/wasm'
+          curl -sf -o drive.json localhost:8080/map-data/drive.json && grep -q '"elements"' drive.json
           curl -sfI localhost:8080/ | grep -qi 'content-security-policy'
           docker rm -f umbra

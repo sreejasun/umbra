@@ -36,6 +36,25 @@ SunPosition WalkPlanner::sun_at(std::int64_t unix_time) const {
   return sun_position(network_.graph().bounds().center(), unix_time);
 }
 
+namespace {
+
+/**
+ * Share of an edge on surfaces above kHotSurfaceC, given the share in direct
+ * sun. After dark, pavement that was in the sun stays hot (the irradiance in
+ * `heat` already includes the last two hours), so only roofed ways count as
+ * shaded then.
+ */
+double hot_share(const Edge& e, double sun_share, const SurfaceHeatInput& heat, bool day) {
+  const Surface s = edge_surface(e);
+  if (e.covered()) return surface_temperature_c(s, heat, true) > kHotSurfaceC ? 1.0 : 0.0;
+  const double sunny = day ? sun_share : 1.0;
+  const double hot_sunny = surface_temperature_c(s, heat, false) > kHotSurfaceC ? 1.0 : 0.0;
+  const double hot_shaded = surface_temperature_c(s, heat, true) > kHotSurfaceC ? 1.0 : 0.0;
+  return sunny * hot_sunny + (1.0 - sunny) * hot_shaded;
+}
+
+}  // namespace
+
 /// Edge costs for one request. `preferred` adds the sun (day) or lighting
 /// (night) preference; `shortest` is plain length. Both respect avoid_stairs.
 struct WalkPlanner::Costs {
@@ -56,7 +75,9 @@ WalkPlanner::Costs WalkPlanner::make_costs(const WalkOptions& options, const Sun
 
   costs.lighting = !sun.is_up() && options.prefer_lit;
   const double penalty = sun.is_up() ? sun_penalty(options.preference) * sun_strength : 0.0;
-  costs.same = penalty == 0.0 && !costs.lighting;
+  const std::optional<SurfaceHeatInput> heat =
+      options.avoid_hot_surfaces ? options.surface_heat : std::optional<SurfaceHeatInput>{};
+  costs.same = penalty == 0.0 && !costs.lighting && !heat;
   if (costs.same) {
     costs.preferred = costs.shortest;
     return costs;
@@ -67,20 +88,22 @@ WalkPlanner::Costs WalkPlanner::make_costs(const WalkOptions& options, const Sun
   const RoadGraph& graph = network_.graph();
   const ShadeMap& shade = *shade_;
   const bool lighting = costs.lighting;
+  const bool day = sun.is_up();
   costs.preferred = [=, &graph, &shade](EdgeId id, const Edge& e) {
     if (avoid_stairs && e.has(kEdgeStairs)) return kInfinity;
     double factor = 1.0;
     if (lighting) {
       factor = e.has(kEdgeLit) ? 1.0 : e.has(kEdgeUnlit) ? kUnlitPenalty : kUnknownLightingPenalty;
     }
-    if (penalty > 0.0) {
+    if (penalty > 0.0 || heat) {
       float& x = (*exposure)[id];
       if (x < 0) {
-        x = e.covered() ? 0.0F
-                        : static_cast<float>(shade.sun_exposure(graph.node(e.source).position,
-                                                                graph.node(e.target).position, sun));
+        x = e.covered() || !day ? 0.0F
+                                : static_cast<float>(shade.sun_exposure(graph.node(e.source).position,
+                                                                        graph.node(e.target).position, sun));
       }
-      factor *= 1.0 + penalty * static_cast<double>(x);
+      if (penalty > 0.0) factor *= 1.0 + penalty * static_cast<double>(x);
+      if (heat) factor *= 1.0 + kHotSurfacePenalty * hot_share(e, x, *heat, day);
     }
     return e.length_m * factor;
   };
@@ -110,7 +133,8 @@ WalkPlan WalkPlanner::plan(std::span<const LatLng> from, std::span<const LatLng>
   search_options.algorithm = options.algorithm;
   search_options.record_settled = options.record_settled;
   SearchResult preferred = find_shortest_path_between(graph, sources, targets, costs.preferred, 1.0, search_options);
-  plan.preferred = describe(network_.make_route(origins, destinations, std::move(preferred)), plan.sun);
+  plan.preferred = describe(network_.make_route(origins, destinations, std::move(preferred)), plan.sun,
+                            options.surface_heat);
   if (costs.same) {
     plan.shortest = plan.preferred;
     plan.shortest.route.search.settled_order.clear();
@@ -118,7 +142,8 @@ WalkPlan WalkPlanner::plan(std::span<const LatLng> from, std::span<const LatLng>
   }
   search_options.record_settled = false;
   SearchResult shortest = find_shortest_path_between(graph, sources, targets, costs.shortest, 1.0, search_options);
-  plan.shortest = describe(network_.make_route(origins, destinations, std::move(shortest)), plan.sun);
+  plan.shortest = describe(network_.make_route(origins, destinations, std::move(shortest)), plan.sun,
+                           options.surface_heat);
   return plan;
 }
 
@@ -177,7 +202,7 @@ WalkPlan WalkPlanner::plan_via_stop(std::span<const LatLng> from, std::span<cons
   s.settled_order.insert(s.settled_order.end(), t.settled_order.begin(), t.settled_order.end());
   s.elapsed += t.elapsed;
 
-  plan.preferred = describe(std::move(joined), plan.sun);
+  plan.preferred = describe(std::move(joined), plan.sun, options.surface_heat);
   plan.via = stops_[best];
   return plan;
 }
@@ -199,7 +224,8 @@ std::vector<DepartureOption> WalkPlanner::compare_departures(
   return out;
 }
 
-WalkRoute WalkPlanner::describe(Route route, const SunPosition& sun) const {
+WalkRoute WalkPlanner::describe(Route route, const SunPosition& sun,
+                                const std::optional<SurfaceHeatInput>& heat) const {
   WalkRoute walk;
   const RoadGraph& graph = network_.graph();
 
@@ -223,7 +249,14 @@ WalkRoute WalkPlanner::describe(Route route, const SunPosition& sun) const {
       const LatLng p1{a.lat + (b.lat - a.lat) * t1, a.lng + (b.lng - a.lng) * t1};
       const LatLng mid{(p0.lat + p1.lat) / 2, (p0.lng + p1.lng) / 2};
       const bool shaded = e.covered() || shade_->is_shaded(mid, sun);
-      if (shaded) walk.shaded_length_m += e.length_m / static_cast<double>(pieces);
+      const double piece_m = e.length_m / static_cast<double>(pieces);
+      if (shaded) walk.shaded_length_m += piece_m;
+      if (heat) {
+        // After sunset retained heat counts as sun: only roofs keep pavement cool.
+        const double c = surface_temperature_c(edge_surface(e), *heat, e.covered() || (sun.is_up() && shaded));
+        walk.max_surface_c = std::max(walk.max_surface_c.value_or(c), c);
+        if (c > kHotSurfaceC) walk.hot_length_m += piece_m;
+      }
       append(shaded, p0, p1);
     }
     if (e.has(kEdgeLit)) walk.lit_length_m += e.length_m;

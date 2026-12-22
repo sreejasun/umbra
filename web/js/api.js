@@ -1,10 +1,25 @@
-// Thin client for the C++ server's JSON API (see docs/API.md).
+// Thin client for the C++ server's JSON API (see docs/API.md). With offline
+// maps downloaded, trip requests fall back to the same engine on this device.
 
-export class ApiError extends Error {
-  constructor(message, status) {
+import { deviceFirst, offlineRecord, requestOnDevice } from "./offline.js";
+
+/** Endpoints the offline engine answers (server::kTripEndpoints). */
+const DEVICE_PATHS = new Set([
+  "/api/info",
+  "/api/nearest",
+  "/api/search",
+  "/api/route",
+  "/api/walk",
+  "/api/walk/departures",
+  "/api/weather",
+  "/api/sun",
+  "/api/shadows",
+]);
+
+class ApiError extends Error {
+  constructor(message) {
     super(message);
     this.name = "ApiError";
-    this.status = status;
   }
 }
 
@@ -13,6 +28,8 @@ export class ApiError extends Error {
  * which the server requires as cross-site request forgery protection.
  */
 async function request(method, path, { params = {}, body } = {}) {
+  const local = method === "GET" && DEVICE_PATHS.has(path) && offlineRecord() !== null;
+  if (local && deviceFirst()) return onDevice(path, params);
   const query = new URLSearchParams(params).toString();
   const url = query ? `${path}?${query}` : path;
   const headers = { Accept: "application/json" };
@@ -30,17 +47,26 @@ async function request(method, path, { params = {}, body } = {}) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError("Could not reach the routing server. Check your connection.", 0);
+    if (local) return onDevice(path, params); // no connection: route with the offline maps
+    throw new ApiError("Could not reach the routing server. Check your connection.");
   }
 
   let data;
   try {
     data = await response.json();
   } catch {
-    throw new ApiError(`Unexpected response from server (HTTP ${response.status})`, response.status);
+    throw new ApiError(`Unexpected response from server (HTTP ${response.status})`);
   }
-  if (!response.ok) throw new ApiError(data.error || `Request failed (HTTP ${response.status})`, response.status);
+  if (!response.ok) throw new ApiError(data.error || `Request failed (HTTP ${response.status})`);
   return data;
+}
+
+async function onDevice(path, params) {
+  try {
+    return await requestOnDevice(path, params);
+  } catch (err) {
+    throw new ApiError(err.message);
+  }
 }
 
 const getJson = (path, params) => request("GET", path, { params });
@@ -67,6 +93,7 @@ function walkParams(from, to, o) {
     explored: flag(o.explored),
     avoidStairs: flag(o.avoidStairs),
     viaWater: flag(o.viaWater),
+    coolSurfaces: flag(o.coolSurfaces),
     alternatives: flag(o.alternatives),
   };
 }
@@ -108,7 +135,6 @@ export const api = {
   trips: () => getJson("/api/me/trips"),
   addTrip: (trip) => request("POST", "/api/me/trips", { body: trip }),
   clearTrips: () => request("DELETE", "/api/me/trips"),
-  exportUrl: "/api/me/export",
 
   // Assistant
   ask: (question, position) =>

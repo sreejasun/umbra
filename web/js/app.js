@@ -16,10 +16,19 @@ import { AccountPanel } from "./account.js";
 import { api } from "./api.js";
 import { AssistantPanel } from "./assistant.js";
 import { renderDepartures } from "./departures.js";
-import { formatDistance, formatDuration, formatInteger, formatMillis, formatTemperature, percentFewer } from "./format.js";
+import {
+  formatDistance,
+  formatDuration,
+  formatInteger,
+  formatMegabytes,
+  formatMillis,
+  formatTemperature,
+  percentFewer,
+} from "./format.js";
 import { LocationTracker } from "./location.js";
 import { MapView } from "./map-view.js";
 import { Navigator } from "./navigation.js";
+import { downloadOffline, offlineRecord, removeOffline, setAlwaysOnDevice } from "./offline.js";
 import { SafetyMonitor } from "./safety.js";
 import { SearchBox } from "./search-box.js";
 import { Sheet } from "./sheet.js";
@@ -48,6 +57,7 @@ const state = {
   showShadows: true,
   avoidStairs: false,
   viaWater: false,
+  coolSurfaces: false, // dog-safe: avoid pavement over 125 F (needs live weather)
   avoidGlare: false,
   lowVisor: false, // the sun visor doesn't shade the driver's eyes (short drivers)
   dev: false, // developer mode: algorithm choice, animation, statistics
@@ -85,13 +95,14 @@ const selectedRoute = () => state.choices[state.selected];
 function loadPrefs() {
   try {
     const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
-    for (const key of ["avoidGlare", "lowVisor", "dev"]) state[key] = Boolean(prefs[key]);
+    for (const key of ["avoidGlare", "lowVisor", "coolSurfaces", "dev"]) state[key] = Boolean(prefs[key]);
     if (["light", "dark"].includes(prefs.theme)) state.theme = prefs.theme;
   } catch {
     /* storage unavailable: defaults */
   }
   $("glare-toggle").checked = state.avoidGlare;
   $("visor-toggle").checked = state.lowVisor;
+  $("heat-toggle").checked = state.coolSurfaces;
   $("dev-toggle").checked = state.dev;
   document.body.dataset.dev = String(state.dev);
   selectOption("theme", state.theme);
@@ -110,8 +121,8 @@ function applyTheme() {
 /** Personal settings (seat height, developer mode) are remembered on this device. */
 function savePrefs() {
   try {
-    const { avoidGlare, lowVisor, dev, theme } = state;
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ avoidGlare, lowVisor, dev, theme }));
+    const { avoidGlare, lowVisor, coolSurfaces, dev, theme } = state;
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ avoidGlare, lowVisor, coolSurfaces, dev, theme }));
   } catch {
     /* not critical */
   }
@@ -265,6 +276,7 @@ async function init() {
     state.walkingAvailable = Boolean(info.walking);
     state.weatherEnabled = Boolean(info.features?.weather);
     $("water-switch").hidden = !info.walking?.waterStops;
+    $("heat-switch").hidden = !state.weatherEnabled; // pavement heat comes from the live weather
     $("weather-credit").hidden = !state.weatherEnabled;
     $("traffic-credit").hidden = !info.features?.traffic;
     if (!state.walkingAvailable) {
@@ -280,10 +292,57 @@ async function init() {
     refreshSun();
     startLocation();
     startOptionalFeatures(info.features ?? {});
+    setUpOffline(info);
   } catch (err) {
     showToast(err.message);
   }
   showScreen();
+}
+
+// ------------------------------------------------------------ offline maps
+
+/** Settings > Offline maps: shown when the server offers the engine or maps are already downloaded. */
+function setUpOffline(info) {
+  const canDownload = Boolean(info.offline?.engine && info.offline.files.length);
+  $("offline-section").hidden = !canDownload && !offlineRecord();
+  $("offline-download").hidden = !canDownload;
+  const render = () => {
+    const record = offlineRecord();
+    $("offline-remove").hidden = !record;
+    $("offline-device-switch").hidden = !record;
+    $("offline-device-toggle").checked = Boolean(record?.alwaysOnDevice);
+    $("offline-download").textContent = record ? "Update" : "Download";
+    const size = formatMegabytes(record ? record.bytes : (info.offline?.bytes ?? 0) + 600_000);
+    $("offline-status").textContent = record
+      ? `${record.region}: ${size} on this device, saved ${new Date(record.savedAt).toLocaleDateString()}. ` +
+        "Routes work with no connection; weather, traffic and map images need one."
+      : `Plan drives and shaded walks with no connection (${size}): the routing engine runs on this device.`;
+  };
+  render();
+
+  $("offline-download").addEventListener("click", async () => {
+    const button = $("offline-download");
+    const progress = $("offline-progress");
+    button.disabled = true;
+    progress.hidden = false;
+    progress.value = 0;
+    try {
+      await downloadOffline(info, (share) => (progress.value = share));
+      showToast("Offline maps are ready", "info");
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      button.disabled = false;
+      progress.hidden = true;
+      render();
+    }
+  });
+  $("offline-remove").addEventListener("click", async () => {
+    await removeOffline();
+    $("offline-section").hidden = !canDownload;
+    render();
+  });
+  $("offline-device-toggle").addEventListener("change", (e) => setAlwaysOnDevice(e.target.checked));
 }
 
 /** Accounts and the assistant exist only when the server enables them. */
@@ -340,6 +399,7 @@ function bindControls() {
     "explore-toggle": "showExplored",
     "stairs-toggle": "avoidStairs",
     "water-toggle": "viaWater",
+    "heat-toggle": "coolSurfaces",
     "glare-toggle": "avoidGlare",
     "visor-toggle": "lowVisor",
   };
@@ -741,7 +801,13 @@ async function computeRoute() {
   try {
     route =
       mode === "walk"
-        ? await api.walk(from, to, { ...common, shade: state.shade, avoidStairs: state.avoidStairs, viaWater: state.viaWater })
+        ? await api.walk(from, to, {
+            ...common,
+            shade: state.shade,
+            avoidStairs: state.avoidStairs,
+            viaWater: state.viaWater,
+            coolSurfaces: state.coolSurfaces,
+          })
         : await api.route(from, to, {
             ...common,
             metric: state.metric,
@@ -884,14 +950,23 @@ function routeExtra(choice, route, index) {
     if (index === 0 && route.conditions.traffic && delay >= 60) return { text: `Traffic adds ${formatDuration(delay)}`, warn: true };
     return null;
   }
+  const heat = hotPavementText(choice.summary);
+  if (heat) return { text: heat, warn: true };
   if (route.lighting && choice.summary.litPct !== undefined) return { text: `${Math.round(choice.summary.litPct)}% on lit streets` };
   return null;
+}
+
+/** "12% on pavement over 125°F · up to 160°F", or null when none of the walk is that hot. */
+function hotPavementText(summary) {
+  if (!(summary.hotPct >= 1) || summary.maxSurfaceC === null) return null;
+  return `${Math.round(summary.hotPct)}% on pavement over 125°F · up to ${formatTemperature(summary.maxSurfaceC)}`;
 }
 
 /** Notes that apply to the whole trip. */
 function routeNote(route) {
   if (!route?.found) return "";
   const parts = [];
+  if (route.engine === "device") parts.push("Planned on this device (offline maps).");
   if (route.mode === "drive") {
     const c = route.conditions;
     const avoided = c.glareAvoided;
@@ -910,6 +985,13 @@ function routeNote(route) {
     else if (route.sunStrength === 0) parts.push("Clouds block the sun: shade makes no difference right now.");
     else if (route.sunStrength < 0.5) parts.push(`Clouds weaken the sun to ${Math.round(route.sunStrength * 100)}%.`);
     if (route.avoidStairs) parts.push("Step-free.");
+    if (route.coolSurfaces && route.surfaceHeat) {
+      parts.push(
+        route.preferred.summary.hotPct >= 1
+          ? "Dog-safe: no cooler way avoids all the hot pavement."
+          : "Dog-safe: keeps off pavement over 125°F.",
+      );
+    }
   }
   return parts.join(" ");
 }

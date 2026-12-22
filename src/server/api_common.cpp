@@ -3,10 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 
-#include <httplib.h>
-
 #include "umbra/shade_map.hpp"
-#include "umbra/user_store.hpp"
 
 namespace umbra::server {
 
@@ -80,13 +77,15 @@ std::string checked_name(const std::string& value, const std::string& what) {
   return value;
 }
 
-std::string param(const httplib::Request& req, const char* key, const std::string& fallback) {
-  return req.has_param(key) ? req.get_param_value(key) : fallback;
+std::string param(const QueryParams& params, const char* key, const std::string& fallback) {
+  const auto it = params.find(key);
+  return it != params.end() ? it->second : fallback;
 }
 
-bool flag_param(const httplib::Request& req, const char* key, bool fallback) {
-  if (!req.has_param(key)) return fallback;
-  const std::string v = req.get_param_value(key);
+bool flag_param(const QueryParams& params, const char* key, bool fallback) {
+  const auto it = params.find(key);
+  if (it == params.end()) return fallback;
+  const std::string& v = it->second;
   return v == "1" || v == "true" || v == "yes" || v == "on";
 }
 
@@ -164,37 +163,6 @@ json explored_json(const RoadGraph& graph, const SearchResult& search, std::size
     explored.push_back(to_json(graph.node(search.settled_order[i]).position));
   }
   return explored;
-}
-
-// ---------------------------------------------------------------- responses
-
-void send_json(httplib::Response& res, const json& body, int status) {
-  res.status = status;
-  res.set_header("Cache-Control", "no-store");
-  res.set_content(body.dump(), "application/json");
-}
-
-void send_error(httplib::Response& res, int status, const std::string& message) {
-  send_json(res, {{"error", message}}, status);
-}
-
-Handler guarded(Handler handler) {
-  return [handler = std::move(handler)](const httplib::Request& req, httplib::Response& res) {
-    try {
-      handler(req, res);
-    } catch (const BadRequest& e) {
-      send_error(res, 400, e.what());
-    } catch (const Unauthorized& e) {
-      send_error(res, 401, e.what());
-    } catch (const TooManyRequests& e) {
-      res.set_header("Retry-After", "60");
-      send_error(res, 429, e.what());
-    } catch (const RoutingError& e) {
-      send_error(res, 422, e.what());
-    } catch (const AccountError& e) {
-      send_error(res, 422, e.what());
-    }
-  };
 }
 
 }  // namespace umbra::server

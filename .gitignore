@@ -16,6 +16,9 @@ Testing/
 *.dll
 *.exe
 
+# The offline engine (WebAssembly), built by scripts/build_wasm.sh
+web/offline/
+
 # ---------------------------------------------------------------- Secrets / local config
 .env
 .env.*

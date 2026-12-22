@@ -11,8 +11,9 @@ web/ (Leaflet PWA: map, search, navigation, account, assistant)
    ▼
 src/server/  http_api ── security (rate limits, CSP, CSRF)      config (flags, env, .env)
    │            │
-   │            ├── trip_queries ◀── assistant (Grok tool calls) ── http_client (libcurl)
-   │            │      shared by the API and the assistant's tools
+   │            ├── trip_endpoints ── trip_queries ◀── assistant (Grok tool calls) ── http_client
+   │            │      umbra_query: parameters → JSON, no HTTP; also compiled to WebAssembly
+   │            │      (src/offline, run by web/js/engine-worker.js for offline maps)
    │            └── UserStore (src/storage: SQLite + libsodium)
    ▼
 core library (include/umbra, src/core, src/io, src/service): no network I/O
@@ -28,7 +29,9 @@ directly and could back a CLI, gRPC service or Python binding unchanged. Live da
 injected functions (`HttpGet`, `HttpPost` in `http_types.hpp`); only `src/server/http_client.cpp`
 talks to the network. `nlohmann/json` is a *private* dependency of the core library, so it never
 leaks into public headers. The server code is a library (`umbra_server_lib`) plus a small `main.cpp`,
-so its security, configuration and assistant logic are unit-tested too.
+so its security, configuration and assistant logic are unit-tested too. The trip endpoints themselves
+(`umbra_query`: parameter parsing, queries, JSON) do not depend on the HTTP library, which is what lets
+the same code run in the browser (see [Offline engine](#offline-engine-webassembly)).
 
 ## Graph model
 
@@ -210,8 +213,11 @@ crossings, steps, cycleways (where walking is allowed) and ordinary streets. Fre
 One-way restrictions don't apply to pedestrians. Speed is 5 km/h, or 2.5 km/h on stairs. Ways tagged
 `covered=yes`, `tunnel=building_passage` or `indoor=yes` get the `kEdgeCovered` flag and are always in
 shade. Steps and `wheelchair=no` ways get `kEdgeStairs`; `lit=yes` (or any other non-`no` value) gets
-`kEdgeLit` and `lit=no` gets `kEdgeUnlit`. For Tempe this gives 62,936 nodes; 94 ways are stairs and
-lighting is tagged on 1,613 of 14,555 ways (11 %).
+`kEdgeLit` and `lit=no` gets `kEdgeUnlit`. Bits 4–6 of the flags hold the surface material
+(`classify_surface()`: concrete, asphalt, pavers, unpaved, grass, wood) from `surface=*` or, when
+untagged, the US default for the way type (sidewalks, footways and steps concrete; streets, service
+roads, crosswalks, cycleways and paths asphalt). For Tempe this gives 62,936 nodes; 94 ways are stairs,
+lighting is tagged on 1,613 of 14,555 ways (11 %) and surface on 8,127 (56 %).
 
 ### Sun position
 
@@ -262,8 +268,30 @@ for drawing.
 | After dark, `prefer_lit` | `length × (1 lit, 1.25 unknown, 3 unlit)` | `length` |
 | `avoid_stairs` | stairs cost ∞ (never relaxed) | stairs cost ∞ too: step-free is a hard constraint |
 
+| `avoid_hot_surfaces` (with live weather) | × `(1 + 4 × hot share)` | `length` |
+
 When both functions are the same (Shortest preference by day, or no lighting preference at night),
 only one search runs.
+
+### Pavement heat
+
+`surface_temperature_c()` is a steady-state energy balance: absorbed sunshine equals heat lost to the
+air by convection and long-wave radiation, linearised as *h* = 25 W/m²K:
+
+    T_surface = T_air + k × a × G / h
+
+*a* is the solar absorptance (asphalt 0.92, aged concrete 0.65, pavers 0.70, unpaved 0.75, wood 0.70),
+*k* scales down surfaces cooled by evaporation (grass 0.25, unpaved 0.8), and a shaded surface receives
+only diffuse light, 15 % of *G*. *G* is `effective_irradiance()`: the maximum of the forecast global
+horizontal irradiance now, 60 % of an hour ago and 35 % of two hours ago, because pavement stores heat
+and is still hot at sunset. Pavement above **125 °F (51.7 °C)** burns skin and paws in about a minute.
+
+With the edge's sunny share *x* from the shadow test, its hot share is
+*x* × [T_sun > 125 °F] + (1 − *x*) × [T_shade > 125 °F]; after dark every uncovered edge counts as
+sunny, since the stored heat does not depend on today's shadows. `describe()` reports `hot_length_m`
+and the hottest surface for every route, whether or not the option is on. The model ignores wind,
+material age and colour beyond these classes; it is meant to separate "burns" from "safe", not to
+predict a thermometer to the degree.
 
 ### Water stops
 
@@ -286,7 +314,8 @@ the UI marks the best option (most comfortable, then shadiest, then earliest).
 (below):
 
 * **Fetch.** `open_meteo_url()` asks for hourly temperature, "feels like" temperature, cloud cover,
-  precipitation, WMO weather code, wind, UV index and direct normal irradiance (DNI), from yesterday to 7
+  precipitation, WMO weather code, wind, UV index, direct normal irradiance (DNI) and global
+  horizontal irradiance (for pavement heat), from yesterday to 7
   days ahead, with Unix timestamps. `parse_open_meteo()` validates it; hours without a temperature are
   treated as missing, not as 0 °C.
 * **Cache.** `CachedResource<T>`, shared with traffic: refetch only when the value is older than the
@@ -413,6 +442,37 @@ characters, and each account may ask 20 questions an hour.
 * **Help**: the Ask Umbra button opens quick links to common settings and, with an xAI key, the
   assistant, whose instructions include a short guide to where everything is in the app.
 
+## Offline engine (WebAssembly)
+
+`server::trip_endpoint(ctx, path, params)` answers every read-only trip endpoint (`/api/info`,
+`/api/route`, `/api/walk`, `/api/walk/departures`, `/api/search`, `/api/nearest`, `/api/sun`,
+`/api/shadows`, `/api/weather`) from a `std::multimap` of query parameters. The HTTP server registers
+one handler per path that passes `req.params` to it; `OfflineEngine` (src/offline) passes parameters
+that arrive from JavaScript. Both therefore run the same parsing, search and serialisation: compared
+side by side in Chrome, walks, drives and search returned byte-identical JSON apart from timings.
+
+* **Build.** `scripts/build_wasm.sh` configures the project with `emcmake`; under Emscripten CMake
+  builds only `umbra_core`, `umbra_query`, `umbra_offline` and the `umbra_engine` target (no server,
+  storage, tests, httplib or libcurl). Flags: native WebAssembly exceptions (the engine reports errors
+  by throwing), `MODULARIZE`/`EXPORT_ES6` for a module worker, memory growth, and
+  `DYNAMIC_EXECUTION=0` so the glue code uses no `eval`, which the CSP forbids. The output is
+  `web/offline/umbra-engine.mjs` (9 KB) and `umbra-engine.wasm` (507 KB, 197 KB gzipped).
+* **Interface.** Three C functions: `umbra_add(name, text)` parses one map file, `umbra_finish(region,
+  timezone)` builds the services exactly as `main.cpp` does, and `umbra_request(path, params_json)`
+  returns `{status, body}`. Files are added one at a time so the worker can free each 2–10 MB text
+  before reading the next. Errors map to the server's status codes (400, 404, 422, 503).
+* **Download.** `/api/info` lists the map files and their sizes under `offline`, and the server serves
+  them by name at `/map-data/{name}.json` (only configured files; no request path reaches the file
+  system). Settings → Offline maps fetches them and the engine (21 MB for Tempe) into a dedicated
+  `umbra-offline` cache that app updates do not clear.
+* **Use.** `web/js/api.js` sends a trip request to the device when the server cannot be reached, or
+  always with *Always route on this device*. `web/js/offline.js` starts a module Web Worker
+  (`engine-worker.js`) on first use, which loads the files from the cache (≈ 1.5 s for Tempe) and then
+  answers requests in order; the main thread never blocks. Responses carry `"engine": "device"`, which
+  the route card shows.
+* **Limits.** No weather, traffic, pavement heat, accounts or assistant offline; map tiles are not
+  stored.
+
 ## Navigation
 
 `web/js/navigation.js` follows the user's location fixes (ignoring fixes less accurate than 50 m). It
@@ -450,7 +510,7 @@ background; the README states these limits plainly.
 | Threat | Mitigation |
 |---|---|
 | Abuse / scraping / brute force | Token-bucket rate limits: 20 req/s per IP for `/api` (burst 80), 5 sign-in attempts then 1 per 12 s, 20 assistant questions/hour per account (`429` + `Retry-After`). Memory per limiter is bounded. |
-| Cross-site scripting | Strict CSP: scripts only from this origin and Leaflet's pinned, SRI-checked CDN file; no `unsafe-inline` or `unsafe-eval`. Map data and model output are inserted with `textContent` only. |
+| Cross-site scripting | Strict CSP: scripts only from this origin and Leaflet's pinned, SRI-checked CDN file; no `unsafe-inline` or `unsafe-eval` (only `wasm-unsafe-eval`, which allows compiling WebAssembly, not running strings as script). Map data and model output are inserted with `textContent` only. |
 | Cross-site request forgery | `SameSite=Strict` cookies plus a required `X-Umbra-Request: 1` header on every state-changing request (browsers cannot send it cross-site without a CORS preflight, which the server never grants). |
 | Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
 | Slow or huge requests | 64 KB body limit, 10 s read/write timeouts, 5 s keep-alive. |
@@ -470,10 +530,12 @@ when a search box gets focus.
 `web/sw.js` is a service worker: app files are network-first (a new deploy shows on the next load, with
 the cached copy as an offline fallback), Leaflet and fonts from their CDNs are cache-first, and
 `/api/*` and map tiles are never cached (routes and weather must be live, and the OpenStreetMap tile
-policy discourages bulk caching). The server maps `.webmanifest` to `application/manifest+json`.
+policy discourages bulk caching). Offline maps (`/offline/*`, `/map-data/*`) live in their own cache,
+written by `offline.js` and read only when the network fails. The server maps `.webmanifest` to
+`application/manifest+json`.
 
-The `Dockerfile` builds the server on Debian (GCC) and ships it with `web/` and `data/` in a slim
-runtime image, running as a non-root user and honouring `$PORT`, so it can be hosted behind HTTPS on any
+The `Dockerfile` builds the WebAssembly engine in the pinned Emscripten image and the server on Debian
+(GCC), and ships both with `web/` and `data/` in a slim runtime image, running as a non-root user and honouring `$PORT`, so it can be hosted behind HTTPS on any
 container platform. CI builds the image and smoke-tests it.
 
 ## Concurrency
@@ -495,8 +557,10 @@ while waiting for the model (up to 60 s per call), which is why it is rate-limit
 | Fixture | Hand-written OSM extracts covering one-way, private, footway, missing-node and island cases, plus places (parking filtered, duplicates merged, way centres), a campus (entrances on ways and multipolygons, service doors ignored, outline fallback, off-campus buildings dropped) and an Open-Meteo response (missing hours, interpolation, preceding-hour radiation) |
 | Weather service | Fake HTTP client and fake clock: caching, back-off after failures, stale-data limit, only the map centre is requested |
 | Drive scenarios | No traffic → freeway; a jam → the street; rain / heavy rain / snow / fog factors; jam + storm combined; conditions never speed a road up; glare only for a low sun ahead; HERE parsing and same-direction matching |
-| Walk scenarios | Sunny, overcast (sun strength 0), night with lit / unlit / unknown lighting, step-free, water stop chosen and legs joined, departures across day and night |
+| Walk scenarios | Sunny, overcast (sun strength 0), night with lit / unlit / unknown lighting, step-free, water stop chosen and legs joined, departures across day and night, dog-safe detour on a hot day (not on a cool one, not without weather), pavement still hot after sunset |
+| Pavement heat | Surface classification from tags and way types, flag bits that leave the other flags intact, model values (172 °F asphalt, 154 °F concrete), shade and grass below 125 °F, heat memory |
 | Accounts | Sign-up validation, case-insensitive email, identical errors for unknown email and wrong password, forged and logged-out tokens, ownership of places, trip pruning, cascade on delete |
+| Offline engine | Built natively from the fixtures: info, drives, shade-aware walks, shadows and search; numbers and booleans as parameters; 400 / 404 / 422 / 503 like the server; files are optional except the road network |
 | Server | Token-bucket limiter with a fake clock, proxy-aware client IP, CSP contents, config flags; the assistant against a scripted fake model (tool round trip, unknown tools, max rounds, provider failure) |
 | Glare | Sunset drive takes the off-axis dog-leg only when avoiding glare; no detour at night; the low-visor threshold catches a 30° sun; the penalty never undercuts free-flow time |
 | Web (Node) | Navigation: distance to the next turn, re-route only after two off-route fixes, vague fixes ignored, arrival. Emergency location: a fresh fix is used, a recent one is the fallback, a stale one is refused. Safety: phrase normalisation, phone validation, iOS/Android `sms:` formats, the location message. Departures: best-option ordering |

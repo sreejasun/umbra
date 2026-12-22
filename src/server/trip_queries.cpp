@@ -27,6 +27,18 @@ std::optional<WeatherSample> weather_at(const ApiContext& ctx, std::int64_t time
   return forecast ? forecast->at(time) : std::nullopt;
 }
 
+/// What heats the pavement at `time`: air temperature and sunshine over the last two hours.
+std::optional<SurfaceHeatInput> surface_heat_at(const ApiContext& ctx, std::int64_t time) {
+  const auto now = weather_at(ctx, time);
+  if (!now) return std::nullopt;
+  const auto ghi = [&](std::int64_t t) {
+    const auto w = weather_at(ctx, t);
+    return w ? w->shortwave_wm2 : now->shortwave_wm2;
+  };
+  return SurfaceHeatInput{now->temperature_c,
+                          effective_irradiance(now->shortwave_wm2, ghi(time - 3600), ghi(time - 7200))};
+}
+
 json weather_json(const WeatherSample& w, const SunPosition& sun) {
   const ComfortAssessment comfort = assess_walk_comfort(w, sun);
   return {{"time", w.time},
@@ -80,6 +92,8 @@ json walk_route_json(const WalkRoute& walk, bool with_steps) {
                            {"shadePct", round_to(100.0 * walk.shade_fraction(), 1)},
                            {"litPct", round_to(100.0 * walk.lit_length_m / length, 1)},
                            {"unlitPct", round_to(100.0 * walk.unlit_length_m / length, 1)},
+                           {"hotPct", round_to(100.0 * walk.hot_length_m / length, 1)},
+                           {"maxSurfaceC", walk.max_surface_c ? json(round_to(*walk.max_surface_c, 1)) : json(nullptr)},
                            {"segments", s.edges.size()},
                            {"nodesSettled", s.settled_count},
                            {"computeMs", millis(s.elapsed)}}},
@@ -311,6 +325,8 @@ json walk_query(const ApiContext& ctx, WalkQuery q) {
   const std::optional<WeatherSample> weather = q.live_weather ? weather_at(ctx, q.options.unix_time) : std::nullopt;
   // Live weather scales the sun penalty: under clouds, shade matters less.
   if (weather) q.options.sun_strength = direct_sun_strength(*weather, sun);
+  // ...and estimates how hot the pavement is (dog paws, bare feet).
+  if (weather) q.options.surface_heat = surface_heat_at(ctx, q.options.unix_time);
 
   WalkPlan plan = q.via_water ? planner.plan_via_stop(q.from.points, q.to.points, q.options)
                               : planner.plan(q.from.points, q.to.points, q.options);
@@ -354,6 +370,11 @@ json walk_query(const ApiContext& ctx, WalkQuery q) {
       {"sunStrength", round_to(plan.sun_strength, 2)},
       {"weather", weather ? weather_json(*weather, sun) : json(nullptr)},
       {"avoidStairs", q.options.avoid_stairs},
+      {"coolSurfaces", q.options.avoid_hot_surfaces},
+      {"surfaceHeat", q.options.surface_heat ? json{{"airC", round_to(q.options.surface_heat->air_c, 1)},
+                                                    {"ghiWm2", round_to(q.options.surface_heat->ghi_wm2, 0)},
+                                                    {"thresholdC", kHotSurfaceC}}
+                                             : json(nullptr)},
       {"lighting", plan.lighting_applied},
       {"via", via},
       {"origin", to_json(plan.preferred.route.origin)},

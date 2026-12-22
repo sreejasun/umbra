@@ -31,6 +31,10 @@ export function percentFewer(smaller, larger) {
   return Math.round((1 - smaller / larger) * 100);
 }
 
+export function formatMegabytes(bytes) {
+  return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+}
+
 export function formatTemperature(celsius) {
   return `${Math.round((celsius * 9) / 5 + 32)}°F`;
 }

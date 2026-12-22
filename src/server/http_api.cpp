@@ -6,53 +6,80 @@
 //           GET/DELETE /api/me, GET /api/me/export, GET/POST /api/me/places,
 //           DELETE /api/me/places/{id}, GET/POST/DELETE /api/me/trips
 // Assistant: POST /api/assistant
+// Offline:  GET  /map-data/{name}.json (map files for the WebAssembly engine)
 
 #include "server/http_api.hpp"
 
+#include <functional>
 #include <memory>
+#include <system_error>
 
 #include <httplib.h>
 
 #include "server/assistant.hpp"
 #include "server/security.hpp"
-#include "umbra/traffic.hpp"
+#include "server/trip_endpoints.hpp"
 #include "umbra/user_store.hpp"
-#include "umbra/weather.hpp"
 
 namespace umbra::server {
 namespace {
 
 constexpr const char* kSessionCookie = "umbra_session";
 
-TripEnd trip_end(const httplib::Request& req, const char* points_key, const char* name_key) {
-  if (!req.has_param(points_key)) throw BadRequest(std::string("Missing parameter '") + points_key + "'");
-  return {parse_points(req.get_param_value(points_key), points_key), checked_name(param(req, name_key), name_key)};
+using Handler = std::function<void(const httplib::Request&, httplib::Response&)>;
+
+void send_json(httplib::Response& res, const json& body, int status = 200) {
+  res.status = status;
+  res.set_header("Cache-Control", "no-store");
+  res.set_content(body.dump(), "application/json");
 }
 
-std::int64_t time_or_now(const httplib::Request& req) {
-  return req.has_param("time") ? parse_unix_time(req.get_param_value("time")) : now_unix();
+void send_error(httplib::Response& res, int status, const std::string& message) {
+  send_json(res, {{"error", message}}, status);
 }
 
-bool live_param(const httplib::Request& req, const char* key) {
-  const std::string v = param(req, key, "live");
-  if (v != "live" && v != "off") throw BadRequest(std::string("'") + key + "' must be 'live' or 'off'");
-  return v == "live";
+Handler guarded(Handler handler) {
+  return [handler = std::move(handler)](const httplib::Request& req, httplib::Response& res) {
+    try {
+      handler(req, res);
+    } catch (const BadRequest& e) {
+      send_error(res, 400, e.what());
+    } catch (const Unauthorized& e) {
+      send_error(res, 401, e.what());
+    } catch (const TooManyRequests& e) {
+      res.set_header("Retry-After", "60");
+      send_error(res, 429, e.what());
+    } catch (const RoutingError& e) {
+      send_error(res, 422, e.what());
+    } catch (const AccountError& e) {
+      send_error(res, 422, e.what());
+    }
+  };
 }
 
-WalkQuery walk_params(const httplib::Request& req) {
-  WalkQuery q;
-  q.from = trip_end(req, "from", "fromName");
-  q.to = trip_end(req, "to", "toName");
-  q.options.unix_time = time_or_now(req);
-  q.options.preference = parse_shade(param(req, "shade"));
-  q.options.algorithm = parse_algorithm(param(req, "algorithm"));
-  q.options.record_settled = flag_param(req, "explored", true);
-  q.options.avoid_stairs = flag_param(req, "avoidStairs", false);
-  q.options.prefer_lit = flag_param(req, "preferLit", true);
-  q.live_weather = live_param(req, "weather");
-  q.via_water = flag_param(req, "viaWater", false);
-  q.alternatives = flag_param(req, "alternatives", false);
-  return q;
+// ------------------------------------------------------------- offline
+
+json offline_json(const OfflineDownload& offline) {
+  json files = json::array();
+  std::uintmax_t total = 0;
+  for (const auto& [name, path] : offline.files) {
+    std::error_code ec;
+    const std::uintmax_t bytes = std::filesystem::file_size(path, ec);
+    if (ec) continue;
+    files.push_back({{"name", name}, {"url", "/map-data/" + name + ".json"}, {"bytes", bytes}});
+    total += bytes;
+  }
+  return {{"engine", offline.engine}, {"files", files}, {"bytes", total}};
+}
+
+/// Only the configured files are served, by name: no path from the request reaches the file system.
+void register_offline_routes(httplib::Server& server, const OfflineDownload& offline) {
+  for (const auto& [name, path] : offline.files) {
+    server.Get("/map-data/" + name + ".json", [file = path.string()](const httplib::Request&, httplib::Response& res) {
+      res.set_header("Cache-Control", "no-cache");
+      res.set_file_content(file, "application/json");
+    });
+  }
 }
 
 // ------------------------------------------------------------ accounts
@@ -270,123 +297,19 @@ void register_assistant_routes(httplib::Server& server, const ApiContext& ctx) {
 
 }  // namespace
 
-void register_api(httplib::Server& server, const ApiContext& ctx) {
-  const RouteService& service = ctx.drive;
-  const RoadGraph& graph = service.graph();
-
+void register_api(httplib::Server& server, const ApiContext& ctx, const OfflineDownload& offline) {
   server.Get("/api/health", [](const httplib::Request&, httplib::Response& res) {
     send_json(res, {{"status", "ok"}});
   });
 
-  server.Get("/api/info", [&ctx, &graph, &service](const httplib::Request&, httplib::Response& res) {
-    const BoundingBox& b = graph.bounds();
-    json walking = nullptr;
-    if (ctx.walk != nullptr) {
-      walking = {{"nodes", ctx.walk->network().graph().node_count()},
-                 {"edges", ctx.walk->network().graph().edge_count()},
-                 {"buildings", ctx.walk->shade_map().building_count()},
-                 {"trees", ctx.walk->shade_map().tree_count()},
-                 {"waterStops", ctx.walk->stop_count()}};
-    }
-    send_json(res, {{"region", {{"name", ctx.region.name},
-                                {"timezone", ctx.region.timezone},
-                                {"center", to_json(b.center())},
-                                {"bounds", json::array({to_json(LatLng{b.min_lat, b.min_lng}),
-                                                        to_json(LatLng{b.max_lat, b.max_lng})})}}},
-                    {"graph", {{"nodes", graph.node_count()},
-                               {"edges", graph.edge_count()},
-                               {"maxSpeedKmh", round_to(graph.max_speed_mps() * 3.6, 1)},
-                               {"searchable", service.searchable_count()}}},
-                    {"walking", walking},
-                    {"features", {{"weather", ctx.weather != nullptr},
-                                  {"traffic", ctx.traffic != nullptr},
-                                  {"accounts", ctx.users != nullptr},
-                                  {"assistant", ctx.assistant != nullptr}}},
-                    {"attribution", "Map data © OpenStreetMap contributors (ODbL); weather by Open-Meteo.com "
-                                    "(CC BY 4.0); traffic © HERE"}});
-  });
-
-  server.Get("/api/nearest", guarded([&service](const httplib::Request& req, httplib::Response& res) {
-    const auto lat = parse_double(param(req, "lat"));
-    const auto lng = parse_double(param(req, "lng"));
-    if (!lat || !lng) throw BadRequest("Parameters 'lat' and 'lng' are required numbers");
-    send_json(res, to_json(service.snap({*lat, *lng})));
-  }));
-
-  server.Get("/api/search", guarded([&ctx](const httplib::Request& req, httplib::Response& res) {
-    const auto limit = parse_double(param(req, "limit", "8"));
-    if (!limit) throw BadRequest("'limit' must be 1-20");
-    send_json(res, search_query(ctx, param(req, "q"), static_cast<std::size_t>(*limit)));
-  }));
-
-  server.Get("/api/route", guarded([&ctx](const httplib::Request& req, httplib::Response& res) {
-    DriveQuery q;
-    q.from = trip_end(req, "from", "fromName");
-    q.to = trip_end(req, "to", "toName");
-    q.metric = parse_metric(param(req, "metric"));
-    q.algorithm = parse_algorithm(param(req, "algorithm"));
-    q.explored = flag_param(req, "explored", true);
-    q.live_traffic = live_param(req, "traffic");
-    q.live_weather = live_param(req, "weather");
-    q.unix_time = time_or_now(req);
-    q.avoid_glare = flag_param(req, "avoidGlare", false);
-    q.alternatives = flag_param(req, "alternatives", false);
-    if (req.has_param("glareMaxElevation")) {
-      const auto deg = parse_double(req.get_param_value("glareMaxElevation"));
-      if (!deg || *deg < 5 || *deg > 60) throw BadRequest("'glareMaxElevation' must be 5-60 degrees");
-      q.glare_max_elevation_deg = *deg;
-    }
-    send_json(res, drive_query(ctx, q));
-  }));
-
-  server.Get("/api/walk", guarded([&ctx](const httplib::Request& req, httplib::Response& res) {
-    send_json(res, walk_query(ctx, walk_params(req)));
-  }));
-
-  server.Get("/api/walk/departures", guarded([&ctx](const httplib::Request& req, httplib::Response& res) {
-    WalkQuery q = walk_params(req);
-    const auto step = parse_double(param(req, "step", "900"));
-    const auto count = parse_double(param(req, "count", "12"));
-    if (!step || !count) throw BadRequest("'step' and 'count' must be numbers");
-    send_json(res, departures_query(ctx, q, q.options.unix_time, static_cast<std::int64_t>(*step),
-                                    static_cast<int>(*count)));
-  }));
-
-  server.Get("/api/weather", guarded([&ctx](const httplib::Request& req, httplib::Response& res) {
-    send_json(res, weather_query(ctx, time_or_now(req)));
-  }));
-
-  server.Get("/api/sun", guarded([&graph](const httplib::Request& req, httplib::Response& res) {
-    const std::int64_t time = time_or_now(req);
-    json body = to_json(sun_position(graph.bounds().center(), time));
-    body["time"] = time;
-    send_json(res, body);
-  }));
-
-  server.Get("/api/shadows", guarded([&ctx](const httplib::Request& req, httplib::Response& res) {
-    if (ctx.walk == nullptr) throw RoutingError("Shade data is not loaded on this server");
-    const std::string raw = param(req, "bbox");
-    double v[4];
-    std::size_t start = 0;
-    for (int i = 0; i < 4; ++i) {
-      const std::size_t comma = i < 3 ? raw.find(',', start) : raw.size();
-      if (comma == std::string::npos) throw BadRequest("'bbox' must be 'south,west,north,east'");
-      const auto value = parse_double(raw.substr(start, comma - start));
-      if (!value) throw BadRequest("'bbox' must be 'south,west,north,east'");
-      v[i] = *value;
-      start = comma + 1;
-    }
-    if (v[0] > v[2] || v[1] > v[3]) throw BadRequest("'bbox' must be 'south,west,north,east'");
-
-    constexpr std::size_t kLimit = 2500;
-    const SunPosition sun = ctx.walk->sun_at(time_or_now(req));
-    const auto shapes = ctx.walk->shade_map().shadows({v[0], v[1], v[2], v[3]}, sun, kLimit);
-    json buildings = json::array();
-    for (const auto& shape : shapes) {
-      buildings.push_back({{"footprint", path_json(shape.footprint)}, {"shadow", path_json(shape.shadow)}});
-    }
-    send_json(res, {{"sun", to_json(sun)}, {"buildings", buildings}, {"truncated", shapes.size() >= kLimit}});
-  }));
+  for (const std::string_view path : kTripEndpoints) {
+    server.Get(std::string(path), guarded([&ctx, &offline, path](const httplib::Request& req, httplib::Response& res) {
+      json body = *trip_endpoint(ctx, path, req.params);
+      if (path == "/api/info") body["offline"] = offline_json(offline);
+      send_json(res, body);
+    }));
+  }
+  register_offline_routes(server, offline);
 
   if (ctx.users != nullptr) register_account_routes(server, ctx);
   if (ctx.assistant != nullptr) register_assistant_routes(server, ctx);

@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "umbra/geometry2d.hpp"
+#include "umbra/surface_heat.hpp"
 
 namespace umbra {
 namespace {
@@ -90,9 +91,9 @@ std::optional<WayProfile> drive_profile(const json& tags, const std::string& hig
   return WayProfile{kmh / 3.6, flow, 0};
 }
 
-/// Edge flags for pedestrians: shelter, stairs (or wheelchair=no) and street lighting.
+/// Edge flags for pedestrians: shelter, stairs (or wheelchair=no), street lighting and surface.
 std::uint8_t walk_flags(const json& tags, const std::string& highway) {
-  std::uint8_t flags = 0;
+  std::uint8_t flags = surface_flags(classify_surface(lower(tag(tags, "surface")), highway, lower(tag(tags, "footway"))));
   if (is_covered(tags, highway)) flags |= kEdgeCovered;
   if (highway == "steps" || lower(tag(tags, "wheelchair")) == "no") flags |= kEdgeStairs;
   const std::string lit = lower(tag(tags, "lit"));

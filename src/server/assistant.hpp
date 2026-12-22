@@ -64,8 +64,6 @@ class TripAssistant {
   /// position if shared). Throws AssistantError if the provider fails.
   [[nodiscard]] AssistantAnswer ask(const std::string& question, const std::string& context) const;
 
-  [[nodiscard]] const std::string& model() const noexcept { return options_.model; }
-
  private:
   [[nodiscard]] json call_model(const json& body) const;
 
