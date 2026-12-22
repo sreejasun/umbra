@@ -51,6 +51,12 @@ struct RouteServiceOptions {
   std::string unnamed_place = "Unnamed road";    ///< label for a point on unnamed ways, e.g. "Walkway"
 };
 
+/// Options for the walking network: snap from further away (a building's
+/// courtyard), and call unnamed ways "a walkway".
+[[nodiscard]] inline RouteServiceOptions walking_network_options() {
+  return {.max_snap_distance_m = 400.0, .unnamed_road = "a walkway", .unnamed_place = "Walkway"};
+}
+
 /// Application facade: snapping, searching and directions on one graph.
 /// Thread-safe for concurrent reads (all state is immutable after construction).
 class RouteService {

@@ -6,7 +6,15 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # One pull request for all action updates instead of one per action.
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: monthly
+    commit-message:
+      prefix: "docker"

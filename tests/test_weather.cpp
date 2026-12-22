@@ -45,7 +45,10 @@ TEST(WeatherParse, ReadsHourlyColumnsAndSkipsMissingHours) {
   EXPECT_DOUBLE_EQ(first.apparent_temperature_c, 40.0);
   EXPECT_DOUBLE_EQ(first.uv_index, 9.0);
   EXPECT_DOUBLE_EQ(first.direct_normal_wm2, 800.0);
+  EXPECT_DOUBLE_EQ(first.shortwave_wm2, 900.0);
   EXPECT_EQ(f.hourly()[2].weather_code, 95);
+  EXPECT_DOUBLE_EQ(f.hourly()[2].shortwave_wm2, 0.0) << "missing sunshine is none";
+  EXPECT_DOUBLE_EQ(f.hourly()[3].shortwave_wm2, 0.0) << "negative sensor noise is clamped";
 }
 
 TEST(WeatherParse, RejectsBadResponses) {
@@ -63,7 +66,7 @@ TEST(WeatherParse, UrlAsksForEverythingTheParserReads) {
   EXPECT_NE(url.find("latitude=33.4255&longitude=-111.9400"), std::string::npos);
   for (const char* field : {"temperature_2m", "apparent_temperature", "cloud_cover", "precipitation",
                             "weather_code", "wind_speed_10m", "uv_index", "direct_normal_irradiance",
-                            "timeformat=unixtime"}) {
+                            "shortwave_radiation", "timeformat=unixtime"}) {
     EXPECT_NE(url.find(field), std::string::npos) << field;
   }
 }
@@ -79,6 +82,7 @@ TEST(WeatherForecast, InterpolatesBetweenHours) {
   // Radiation is an average over the preceding hour, so the value stamped
   // kT0 + 1 h describes kT0 + 30 min exactly.
   EXPECT_NEAR(half->direct_normal_wm2, 700.0, 1e-9);
+  EXPECT_NEAR(half->shortwave_wm2, 700.0, 1e-9);
   // Codes are categories: take the nearest hour instead of averaging.
   EXPECT_EQ(f.at(kT0 + 20 * 60)->weather_code, 0);
   EXPECT_EQ(f.at(kT0 + 40 * 60)->weather_code, 1);

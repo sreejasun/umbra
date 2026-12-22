@@ -70,6 +70,10 @@ enable accounts, or users and their saved places are lost on every restart.
 | `UMBRA_RATE_LIMIT` | Requests/s per IP (default 20). Raise it if many users share one IP (campus Wi-Fi) |
 | `UMBRA_DB=off` | Run without accounts (no database needed) |
 
+The image includes the offline engine (built in its WebAssembly stage), so **Settings → Offline maps**
+works out of the box. Running from source, build it once with `scripts/build_wasm.sh`; without it the
+Offline maps section is hidden.
+
 ## 4. Protecting it
 
 The server already:
@@ -96,6 +100,10 @@ from one process using ~40 MB of RAM for the map. An active user plans a route e
 so one small instance serves hundreds of simultaneous users. Live weather and traffic are fetched
 once per refresh interval for everyone, so upstream usage does not grow with users. The assistant
 is the expensive part: each question costs model tokens, hence its per-account limit.
+
+Offline maps are a one-time 21 MB download per device. The server sends the files uncompressed; a CDN
+in front of it (such as Cloudflare, which compresses JSON by default) brings that to about 3 MB, the
+gzip size of the Tempe files.
 
 To scale out, run more instances behind a load balancer: all map data is read-only. Accounts then
 need a shared database; the `UserStore` interface is where PostgreSQL would replace SQLite.

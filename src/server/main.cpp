@@ -56,12 +56,9 @@ std::unique_ptr<umbra::WalkPlanner> load_walking(const umbra::server::Config& cf
     const auto t0 = Clock::now();
     umbra::OsmLoadOptions options;
     options.mode = umbra::TravelMode::kWalk;
-    umbra::RouteServiceOptions service_options;
-    service_options.max_snap_distance_m = 400.0;
-    service_options.unnamed_road = "a walkway";
-    service_options.unnamed_place = "Walkway";
     walk_service = std::make_unique<umbra::RouteService>(umbra::load_overpass_file(cfg.walk_data, options),
-                                                         std::vector<umbra::Place>{}, service_options);
+                                                         std::vector<umbra::Place>{},
+                                                         umbra::walking_network_options());
     auto shade = std::make_shared<const umbra::ShadeMap>(umbra::load_shade_file(cfg.shade_data));
 
     std::vector<umbra::WalkStop> stops;
@@ -190,7 +187,19 @@ int main(int argc, char** argv) {
   if (cfg.rate_limit > 0) limiter = std::make_unique<srv::RateLimiter>(cfg.rate_limit, cfg.rate_limit * 4);
   // Bursts of 4 s worth of requests: search-as-you-type sends several at once.
   srv::install_security(server, {.trust_proxy = cfg.trust_proxy, .https = cfg.https}, limiter.get());
-  srv::register_api(server, ctx);
+  // The same files, for the browser's offline (WebAssembly) engine.
+  srv::OfflineDownload offline;
+  offline.engine = fs::exists(cfg.web_dir / "offline" / "umbra-engine.wasm");
+  offline.files.emplace_back("drive", cfg.data);
+  for (const auto& [name, path] : {std::pair{"places", cfg.places}, std::pair{"campus", cfg.campus}}) {
+    if (!path.empty() && fs::exists(path)) offline.files.emplace_back(name, path);
+  }
+  if (walk_planner) {
+    offline.files.emplace_back("walk", cfg.walk_data);
+    offline.files.emplace_back("shade", cfg.shade_data);
+    if (!cfg.water.empty() && fs::exists(cfg.water)) offline.files.emplace_back("water", cfg.water);
+  }
+  srv::register_api(server, ctx, offline);
 
   // Types the installable web app needs that cpp-httplib does not know.
   server.set_file_extension_and_mimetype_mapping("webmanifest", "application/manifest+json");

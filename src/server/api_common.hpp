@@ -1,11 +1,12 @@
 #pragma once
 
 // Shared pieces of the JSON API: error types, parameter parsing and JSON
-// serialisation of core types. Used by the HTTP handlers and the assistant's tools.
+// serialisation of core types. Used by the HTTP handlers, the assistant's tools
+// and the WebAssembly engine, so nothing here depends on the HTTP library.
 
 #include <chrono>
 #include <cstdint>
-#include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -16,11 +17,6 @@
 #include "umbra/route_service.hpp"
 #include "umbra/solar.hpp"
 #include "umbra/walk_planner.hpp"
-
-namespace httplib {
-struct Request;
-struct Response;
-}  // namespace httplib
 
 namespace umbra::server {
 
@@ -65,9 +61,12 @@ inline constexpr std::size_t kMaxNameLength = 120;
 /// Optional display name for a trip end, at most kMaxNameLength bytes.
 [[nodiscard]] std::string checked_name(const std::string& value, const std::string& what);
 
+/// Query parameters (the same type as httplib::Params).
+using QueryParams = std::multimap<std::string, std::string>;
+
 /// Query-string helpers: the value of `key`, or `fallback` when absent.
-[[nodiscard]] std::string param(const httplib::Request& req, const char* key, const std::string& fallback = "");
-[[nodiscard]] bool flag_param(const httplib::Request& req, const char* key, bool fallback);
+[[nodiscard]] std::string param(const QueryParams& params, const char* key, const std::string& fallback = "");
+[[nodiscard]] bool flag_param(const QueryParams& params, const char* key, bool fallback);
 
 // ------------------------------------------------------------ serialisation
 
@@ -88,16 +87,5 @@ inline constexpr std::size_t kMaxNameLength = 120;
 
 /// Settled nodes for the search animation, thinned to at most 8,000 points.
 [[nodiscard]] json explored_json(const RoadGraph& graph, const SearchResult& search, std::size_t& stride);
-
-// ---------------------------------------------------------------- responses
-
-void send_json(httplib::Response& res, const json& body, int status = 200);
-void send_error(httplib::Response& res, int status, const std::string& message);
-
-using Handler = std::function<void(const httplib::Request&, httplib::Response&)>;
-
-/// Wrap a handler so domain errors become clean JSON responses
-/// (400 BadRequest, 401 Unauthorized, 422 RoutingError / AccountError, 429 TooManyRequests).
-[[nodiscard]] Handler guarded(Handler handler);
 
 }  // namespace umbra::server

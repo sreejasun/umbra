@@ -26,7 +26,11 @@ FetchContent_Declare(httplib
   URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.18.1.tar.gz
   ${UMBRA_FETCH_SYSTEM})
 
-FetchContent_MakeAvailable(nlohmann_json httplib)
+if(EMSCRIPTEN)
+  FetchContent_MakeAvailable(nlohmann_json)  # the browser build has no HTTP server
+else()
+  FetchContent_MakeAvailable(nlohmann_json httplib)
+endif()
 
 if(UMBRA_BUILD_TESTS)
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
@@ -35,4 +39,10 @@ if(UMBRA_BUILD_TESTS)
     URL https://github.com/google/googletest/releases/download/v1.15.2/googletest-1.15.2.tar.gz
     ${UMBRA_FETCH_SYSTEM})
   FetchContent_MakeAvailable(googletest)
+  # Third-party code: its own warnings are not ours to fix (CI treats warnings as errors).
+  foreach(gtest_target gtest gtest_main gmock gmock_main)
+    if(TARGET ${gtest_target} AND NOT MSVC)
+      target_compile_options(${gtest_target} PRIVATE -w)
+    endif()
+  endforeach()
 endif()

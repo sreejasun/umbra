@@ -11,6 +11,7 @@
 #include "umbra/route_service.hpp"
 #include "umbra/shade_map.hpp"
 #include "umbra/solar.hpp"
+#include "umbra/surface_heat.hpp"
 
 namespace umbra {
 
@@ -35,6 +36,8 @@ struct WalkRoute {
   double shaded_length_m = 0.0;
   double lit_length_m = 0.0;    ///< on ways tagged with street lighting
   double unlit_length_m = 0.0;  ///< on ways tagged lit=no
+  double hot_length_m = 0.0;    ///< on surfaces above kHotSurfaceC (needs surface heat input)
+  std::optional<double> max_surface_c;  ///< hottest surface on the route, if heat is known
   std::vector<ShadeRun> runs;
 
   [[nodiscard]] double shade_fraction() const noexcept {
@@ -66,7 +69,14 @@ struct WalkOptions {
   double sun_strength = 1.0;
   bool avoid_stairs = false;  ///< step-free route (wheelchair, stroller): never use stairs
   bool prefer_lit = true;     ///< after dark, prefer lit ways
+  /// Weather that heats the pavement (from live weather); without it surface
+  /// temperatures are unknown and avoid_hot_surfaces has no effect.
+  std::optional<SurfaceHeatInput> surface_heat = std::nullopt;
+  bool avoid_hot_surfaces = false;  ///< dog-safe: steer off pavement above kHotSurfaceC
 };
+
+/// With avoid_hot_surfaces, a metre on pavement above 125 F costs 1 + 4 = 5 m.
+inline constexpr double kHotSurfacePenalty = 4.0;
 
 struct WalkPlan {
   SunPosition sun;
@@ -139,7 +149,8 @@ class WalkPlanner {
  private:
   struct Costs;
   [[nodiscard]] Costs make_costs(const WalkOptions& options, const SunPosition& sun, double sun_strength) const;
-  [[nodiscard]] WalkRoute describe(Route route, const SunPosition& sun) const;
+  [[nodiscard]] WalkRoute describe(Route route, const SunPosition& sun,
+                                   const std::optional<SurfaceHeatInput>& heat) const;
 
   const RouteService& network_;
   std::shared_ptr<const ShadeMap> shade_;

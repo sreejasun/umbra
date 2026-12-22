@@ -5,8 +5,12 @@
 //   - Leaflet and fonts from their CDNs: cache first (versioned URLs never change).
 //   - /api/* and map tiles: never cached. Routes and weather must be live, and the
 //     OpenStreetMap tile policy discourages bulk offline caching.
+//   - Offline maps (/offline/* engine, /map-data/* files): stored by js/offline.js
+//     in their own cache when the user downloads them; served from it only when
+//     the network fails, and kept across app updates.
 
-const VERSION = "umbra-v5";
+const VERSION = "umbra-v6";
+const OFFLINE_CACHE = "umbra-offline"; // owned by js/offline.js
 const SHELL = [
   "./",
   "index.html",
@@ -16,10 +20,12 @@ const SHELL = [
   "js/api.js",
   "js/assistant.js",
   "js/departures.js",
+  "js/engine-worker.js",
   "js/format.js",
   "js/location.js",
   "js/map-view.js",
   "js/navigation.js",
+  "js/offline.js",
   "js/safety.js",
   "js/search-box.js",
   "js/sheet.js",
@@ -42,7 +48,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(keys.filter((key) => key !== VERSION && key !== OFFLINE_CACHE).map((key) => caches.delete(key))),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -76,6 +84,10 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith("/api/")) return; // always live
+    if (url.pathname.startsWith("/offline/") || url.pathname.startsWith("/map-data/")) {
+      event.respondWith(fetch(request).catch(() => caches.match(request, { cacheName: OFFLINE_CACHE })));
+      return;
+    }
     event.respondWith(networkFirst(request));
   } else if (CDN_HOSTS.includes(url.hostname)) {
     event.respondWith(cacheFirst(request));

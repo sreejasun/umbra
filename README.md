@@ -5,7 +5,8 @@
 *Umbra* (Latin for "shadow") is a C++20 routing engine and web app for Tempe, Arizona, built on real
 OpenStreetMap data: drives that account for live traffic, rain and sun glare, and walks that keep you
 out of the desert sun, using live weather, 15,000+ building shadows and directions to the entrances of
-ASU's buildings. It installs on a phone, speaks turn-by-turn directions, and can plan a trip from a
+ASU's buildings. It installs on a phone, speaks turn-by-turn directions, plans trips **with no
+connection** by running the same C++ engine on the phone as WebAssembly, and can plan a trip from a
 question in plain English.
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
@@ -23,24 +24,26 @@ question in plain English.
 | **A real maps app** | Full-screen map with a floating search bar (Google / Apple Maps style); every screen has its own URL, so Back works; a bottom sheet on phones and a side panel on desktop; **2-3 route choices** to pick from; Profile & settings; light, dark or system theme. |
 | **Drive** | Fastest or shortest route with Dijkstra / A\*, one-way streets and speed limits; **live traffic** (HERE, optional key); **rain, fog and snow slowdowns** from FHWA road-weather research; **sun-glare avoidance**: steer away from roads heading into a low sun, with a setting for drivers whose visor doesn't shade their eyes. |
 | **Walk in shade** | Shadows from real buildings and trees for any date and time, traded off against distance (*"Adds 340 ft (+8%) to walk 25 more percentage points in the shade"*); **live weather** sets how much shade is worth and rates how pleasant the walk is. |
-| **Plan around the heat** | **Best time to leave** compares up to 16 departure times; **stop for water** routes via the drinking fountain that adds the least; **step-free** routes avoid stairs; after dark, routes prefer **lit streets**. |
+| **Plan around the heat** | **Best time to leave** compares up to 16 departure times; **stop for water** routes via the drinking fountain that adds the least; **step-free** routes avoid stairs; after dark, routes prefer **lit streets**; **dog-safe** walks keep off pavement hot enough to burn paws (over 125 °F). |
 | **ASU buildings** | Search 194 buildings by name or code (*Hayden Library*, *COOR*, *MU*); routes end at the entrance that is quickest to reach. |
 | **Navigation** | Location shown as soon as the app opens; follow-me navigation with **spoken turns** and automatic re-routing. |
 | **Safety** | Opt-in **danger phrase** (speech recognition) or an **SOS** button starts a 10-second cancellable countdown, then texts your emergency contact your **current** location (a fresh GPS fix taken during the countdown) and offers a one-tap call to them or 911. |
 | **Ask Umbra** | The button at the bottom right. A Grok-powered assistant (optional key) that answers *"When is it coolest to walk to the MU today?"* by calling Umbra's own engine as tools (it never makes up a route), and *"Where do I set my emergency contact?"*. Quick links work without a key. |
+| **Offline maps** | Download Tempe (21 MB) in Settings, then plan drives and shaded walks with no connection: the server's C++ engine, compiled to WebAssembly, runs on the phone and gives byte-identical routes. |
 | **Accounts** | Saved places and recent trips; export or delete everything at any time. |
-| **Anywhere** | Installable on iPhone and Android (web-app manifest, offline shell), dark mode, shareable links, accessible search. |
+| **Anywhere** | Installable on iPhone and Android (web-app manifest, offline app and maps), dark mode, shareable links, accessible search. |
 
 ## Under the hood
 
 | | |
 |---|---|
 | **Algorithms from scratch** | Dijkstra and A\* on a hand-written **indexed binary min-heap with decrease-key**, generalised to **multi-source / multi-target** search; **alternative routes** by the penalty method; **Kosaraju's SCC**; a **CSR graph**; **uniform-grid spatial indexes**; an **inverted-index** search engine with typo tolerance; **convex hulls**; a **2-D DDA** grid traversal: no graph or geometry libraries. |
-| **Physics** | NOAA solar position; exact prism shadow tests; a Meinel clear-sky model that turns forecast irradiance into *sun strength*; NWS heat-index comfort bands; FHWA weather speed factors. |
+| **Physics** | NOAA solar position; exact prism shadow tests; a Meinel clear-sky model that turns forecast irradiance into *sun strength*; a surface energy balance for pavement temperature; NWS heat-index comfort bands; FHWA weather speed factors. |
 | **Real data** | 13,025 intersections and 23,627 road segments, a 63k-node pedestrian network, 15,685 buildings, 1,822 trees, 194 ASU buildings and 15 water fountains from OpenStreetMap; live Open-Meteo weather and HERE traffic. |
 | **Backend** | C++20 HTTP server (cpp-httplib) with SQLite + libsodium accounts, live data refreshed on background threads (a slow provider never delays a request), an LLM tool-calling loop, rate limiting and a strict Content-Security-Policy. |
+| **One engine, two targets** | The trip endpoints are a library without HTTP, built natively for the server and with Emscripten into a 507 KB WebAssembly module (197 KB gzipped) that runs in a Web Worker. In Chrome on a 2020 Intel laptop it loads Tempe in ≈ 1.5 s, then plans a drive in ≈ 2 ms and a 3 km shaded walk in ≈ 130 ms, as fast as the native server on the same machine. |
 | **Fast** | A drive search takes **≈ 0.6 ms** and a shade-aware walk ≈ 15–20 ms; one process serves ~2,150 routes/s (see [Capacity](docs/DEPLOYMENT.md#5-capacity)). |
-| **Verified** | 162 GoogleTest cases (property tests against Bellman-Ford, brute force and all-pairs search; alternative-route limits; traffic / rain / snow / fog / night / glare scenarios; account security; the assistant against a fake model) and 14 JavaScript tests (navigation, emergency location, safety, departures). CI runs Release and **ASan + UBSan** builds on Linux and macOS, a Docker smoke test and CodeQL. |
+| **Verified** | 175 GoogleTest cases (property tests against Bellman-Ford, brute force and all-pairs search; alternative-route limits; traffic / rain / snow / fog / night / glare / hot-pavement scenarios; the offline engine; account security; the assistant against a fake model) and 14 JavaScript tests (navigation, emergency location, safety, departures). CI runs Release and **ASan + UBSan** builds on Linux (GCC) and macOS (Clang) with **warnings as errors**, the WebAssembly build, a Docker smoke test and CodeQL. |
 
 <p align="center"><img src="docs/images/search.jpg" alt="Typing 'hayden' in the search bar suggests Hayden Library and other places, buildings and streets" width="760"></p>
 
@@ -90,6 +93,14 @@ Service heat-index bands.
 lighting 1.25 m. **Step-free** walks treat stairs (and `wheelchair=no` ways) as impassable. **Stop for
 water** picks the fountain *s* minimising cost(start, *s*) + cost(*s*, end) with two multi-source
 Dijkstra runs, instead of one route per fountain.
+
+**Hot pavement.** Each walkway knows its surface from OSM (`surface=*` on 56 % of Tempe's walkways,
+otherwise sidewalks are concrete and streets and crosswalks asphalt). From the forecast air temperature
+and sunshine (global irradiance, with the last two hours counted in part because pavement stays hot
+after sunset), Umbra estimates every surface's temperature in sun and in shade: on a 109 °F afternoon,
+asphalt in the sun reaches about 172 °F and concrete 154 °F, while shaded pavement and grass stay below
+125 °F, the point at which skin and dogs' paws burn in about a minute. Every walk reports the share on
+pavement over 125 °F and the hottest surface; **Dog-safe** makes each hot metre cost 5 m.
 
 <p align="center"><img src="docs/images/walk-shadows-dark.jpg" alt="The same walk in the dark theme" width="760"></p>
 
@@ -188,7 +199,9 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 ```
 
 Other dependencies (nlohmann/json, cpp-httplib, GoogleTest) are fetched at pinned versions.
-`--preset debug` builds with AddressSanitizer + UBSan. With Node ≥ 20 installed, `ctest` also runs
+`--preset debug` builds with AddressSanitizer + UBSan. For offline maps, build the WebAssembly engine
+once with `scripts/build_wasm.sh` (uses Emscripten, or its Docker image if Docker is installed); the
+Docker image includes it. With Node ≥ 20 installed, `ctest` also runs
 the web unit tests (or run `npm test`). Windows is not supported yet.
 
 ### API keys
@@ -296,16 +309,18 @@ Every endpoint: [docs/API.md](docs/API.md).
 │   ├── io/                 OpenStreetMap loaders (roads, places, campus, water, shade)
 │   ├── service/            RouteService (snap, search, directions), WalkPlanner, SearchIndex
 │   ├── storage/            UserStore: SQLite + libsodium accounts
-│   └── server/             HTTP API, trip queries, assistant, security, config, libcurl client, main
+│   ├── server/             HTTP API, trip endpoints and queries, assistant, security, config, main
+│   └── offline/            OfflineEngine and its WebAssembly entry points
 ├── web/                    Web app: HTML, CSS, ES modules (screens, sheet, map, search, navigation,
-│                           safety, account, assistant), manifest, service worker, icons
-├── tests/                  GoogleTest suite (162 cases), web/ unit tests (Node, 14), hand-written fixtures
+│                           safety, account, assistant, offline maps + engine worker), manifest,
+│                           service worker, icons; offline/ holds the built WebAssembly engine
+├── tests/                  GoogleTest suite (175 cases), web/ unit tests (Node, 14), hand-written fixtures
 ├── tools/benchmark.cpp     Dijkstra vs A* benchmark
-├── scripts/                fetch_all.sh and per-dataset Overpass scripts
+├── scripts/                fetch_all.sh, per-dataset Overpass scripts, build_wasm.sh
 ├── data/                   Bundled Tempe extracts (ODbL)
 ├── docs/                   ARCHITECTURE, API, DEPLOYMENT, images
 ├── cmake/                  Dependencies, warnings, FindSodium
-├── .github/                CI (Linux + macOS, sanitizers, Docker), CodeQL, Dependabot
+├── .github/                CI (Linux + macOS, sanitizers, WebAssembly, Docker), CodeQL, Dependabot
 └── Dockerfile              Production image (non-root, volume for accounts)
 ```
 
@@ -319,6 +334,11 @@ Every endpoint: [docs/API.md](docs/API.md).
   lighting is tagged on about 11 % of walkways, so those features improve as OpenStreetMap does.
 - **Weather** is one forecast point for the whole map, up to 7 days ahead. Open-Meteo's free API is
   for non-commercial use.
+- **Pavement heat** is a model, not a measurement: surface material is tagged on 56 % of walkways
+  (the rest use the usual material for the way type), and wind and material age are ignored.
+- **Offline** routes use no weather, traffic or pavement heat (those come from the server), and map
+  images are not stored for offline use (the OpenStreetMap tile policy forbids bulk downloads), so the
+  route is drawn over whatever tiles the browser still has cached.
 - **Scale:** plain Dijkstra/A\* suits a city. A state or country would need Contraction Hierarchies or
   ALT landmarks, and several instances would need a shared database instead of SQLite.
 - Speech recognition and voice guidance are browser features: their unit-tested logic runs in

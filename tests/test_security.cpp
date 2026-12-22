@@ -42,7 +42,8 @@ TEST(ClientIp, TrustsOnlyTheProxysOwnEntry) {
 TEST(ContentSecurityPolicy, AllowsNoInlineScriptOrFraming) {
   const std::string& csp = content_security_policy();
   EXPECT_EQ(csp.find("unsafe-inline"), std::string::npos);
-  EXPECT_EQ(csp.find("unsafe-eval"), std::string::npos);
+  EXPECT_EQ(csp.find("'unsafe-eval'"), std::string::npos) << "only 'wasm-unsafe-eval' (WebAssembly) is allowed";
+  EXPECT_NE(csp.find("'wasm-unsafe-eval'"), std::string::npos);
   EXPECT_NE(csp.find("frame-ancestors 'none'"), std::string::npos);
 }
 

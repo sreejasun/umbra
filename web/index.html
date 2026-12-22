@@ -114,7 +114,7 @@
     </button>
     <button type="button" class="fab fab--sos" id="sos-btn" aria-label="SOS: start the emergency countdown">SOS</button>
   </div>
-  <a href="#/assistant" class="fab fab--ai" id="assistant-btn" aria-label="Ask Umbra: help and trip planning">
+  <a href="#/assistant" class="fab fab--ai" aria-label="Ask Umbra: help and trip planning">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
   </a>
 
@@ -127,7 +127,7 @@
   <!-- ================================================================ Sheet: bottom sheet on phones, side panel on desktop -->
   <section class="sheet" id="sheet" hidden>
     <button type="button" class="sheet__handle" id="sheet-handle" aria-label="Expand or collapse the panel"></button>
-    <div class="sheet__body" id="sheet-body">
+    <div class="sheet__body">
 
       <!-- Place -->
       <section class="page" data-page="place" aria-labelledby="place-name" hidden>
@@ -221,6 +221,7 @@
           </div>
           <label class="switch"><input type="checkbox" id="stairs-toggle"><span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span><span>Step-free (avoid stairs)</span></label>
           <label class="switch" id="water-switch"><input type="checkbox" id="water-toggle"><span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span><span>Stop for water on the way</span></label>
+          <label class="switch" id="heat-switch" hidden><input type="checkbox" id="heat-toggle"><span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span><span>Dog-safe (avoid hot pavement)</span></label>
           <label class="switch"><input type="checkbox" id="shadows-toggle" checked><span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span><span>Show building shadows</span></label>
         </div>
 
@@ -281,6 +282,17 @@
           <button type="button" role="radio" aria-checked="true" data-value="system">System</button>
           <button type="button" role="radio" aria-checked="false" data-value="light">Light</button>
           <button type="button" role="radio" aria-checked="false" data-value="dark">Dark</button>
+        </div>
+
+        <div id="offline-section" hidden>
+          <h3 class="group__label">Offline maps</h3>
+          <p class="note" id="offline-status">Plan drives and shaded walks with no connection: the routing engine runs on this device.</p>
+          <progress id="offline-progress" max="1" value="0" hidden></progress>
+          <div class="actions">
+            <button type="button" class="btn btn--primary" id="offline-download">Download</button>
+            <button type="button" class="btn" id="offline-remove" hidden>Remove</button>
+          </div>
+          <label class="switch" id="offline-device-switch" hidden><input type="checkbox" id="offline-device-toggle"><span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span><span>Always route on this device</span></label>
         </div>
 
         <h3 class="group__label">More</h3>
@@ -389,7 +401,7 @@
           <a class="chip" href="#/safety">Emergency settings</a>
           <a class="chip" href="#/settings">Theme</a>
           <a class="chip" href="#/account">Saved places</a>
-          <a class="chip" href="#/options" id="help-options">Route options</a>
+          <a class="chip" href="#/options">Route options</a>
         </nav>
         <ol class="assistant__log" id="assistant-log" aria-live="polite">
           <li class="assistant__msg assistant__msg--bot" id="assistant-intro">Ask me where to find a setting, or to plan a trip: “Shadiest walk from Coor Hall to the MU after 4pm?”</li>

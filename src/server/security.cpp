@@ -61,7 +61,8 @@ std::string client_ip(const httplib::Request& req, bool trust_proxy) {
 const std::string& content_security_policy() {
   static const std::string kPolicy =
       "default-src 'self'; "
-      "script-src 'self' https://unpkg.com; "
+      // WebAssembly compilation for the offline engine; still no eval() for scripts.
+      "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com; "
       "style-src 'self' https://unpkg.com https://fonts.googleapis.com; "
       "font-src https://fonts.gstatic.com; "
       "img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com; "

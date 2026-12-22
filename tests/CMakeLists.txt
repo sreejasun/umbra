@@ -14,13 +14,15 @@ add_executable(umbra_tests
   test_shade_map.cpp
   test_walk_planner.cpp
   test_weather.cpp
+  test_surface_heat.cpp
+  test_offline_engine.cpp
   test_drive_conditions.cpp
   test_user_store.cpp
   test_security.cpp
   test_assistant.cpp
 )
 target_include_directories(umbra_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(umbra_tests PRIVATE umbra_server_lib GTest::gtest_main)
+target_link_libraries(umbra_tests PRIVATE umbra_server_lib umbra_offline GTest::gtest_main)
 target_compile_definitions(umbra_tests PRIVATE
   UMBRA_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 umbra_set_warnings(umbra_tests)

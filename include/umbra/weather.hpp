@@ -31,6 +31,7 @@ struct WeatherSample {
   double wind_speed_kmh = 0.0;         ///< at 10 m
   double uv_index = 0.0;
   double direct_normal_wm2 = 0.0;      ///< direct normal irradiance (the beam that casts shadows)
+  double shortwave_wm2 = 0.0;          ///< global horizontal irradiance (what heats the pavement)
   int weather_code = 0;                ///< WMO weather interpretation code
 };
 
@@ -134,11 +135,9 @@ class WeatherService {
   /// Current forecast, or null if none could be fetched recently.
   [[nodiscard]] std::shared_ptr<const WeatherForecast> forecast() const { return cache_.get(); }
 
-  [[nodiscard]] const LatLng& location() const noexcept { return location_; }
   [[nodiscard]] const std::string& url() const noexcept { return url_; }
 
  private:
-  LatLng location_;
   std::string url_;
   CachedResource<WeatherForecast> cache_;
 };

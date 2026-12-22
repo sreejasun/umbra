@@ -20,7 +20,7 @@
     { "type": "way", "id": 103, "nodes": [3, 6],
       "tags": { "highway": "steps" } },
     { "type": "way", "id": 104, "nodes": [2, 5],
-      "tags": { "highway": "cycleway", "foot": "designated" } },
+      "tags": { "highway": "cycleway", "foot": "designated", "surface": "grass" } },
 
     { "type": "way", "id": 200, "nodes": [4, 7],
       "tags": { "highway": "motorway", "name": "Freeway" } },

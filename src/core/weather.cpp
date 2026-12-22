@@ -69,6 +69,7 @@ std::optional<WeatherSample> WeatherForecast::at(std::int64_t t) const {
   out.uv_index = lerp(&WeatherSample::uv_index, 0);
   out.precipitation_mm = lerp(&WeatherSample::precipitation_mm, kPrecedingHourShift);
   out.direct_normal_wm2 = lerp(&WeatherSample::direct_normal_wm2, kPrecedingHourShift);
+  out.shortwave_wm2 = lerp(&WeatherSample::shortwave_wm2, kPrecedingHourShift);
 
   // A weather code cannot be interpolated: take the nearer of the two surrounding hours.
   auto after = std::partition_point(hourly_.begin(), hourly_.end(),
@@ -107,6 +108,7 @@ WeatherForecast parse_open_meteo(std::string_view json_text) {
   const json& wind = column("wind_speed_10m");
   const json& uv = column("uv_index");
   const json& direct = column("direct_normal_irradiance");
+  const json& shortwave = column("shortwave_radiation");
   const json& code = column("weather_code");
 
   std::vector<WeatherSample> hourly;
@@ -124,6 +126,7 @@ WeatherForecast parse_open_meteo(std::string_view json_text) {
     s.wind_speed_kmh = std::max(0.0, number_or(wind, i, 0.0));
     s.uv_index = std::max(0.0, number_or(uv, i, 0.0));
     s.direct_normal_wm2 = std::max(0.0, number_or(direct, i, 0.0));
+    s.shortwave_wm2 = std::max(0.0, number_or(shortwave, i, 0.0));
     s.weather_code = static_cast<int>(number_or(code, i, 0.0));
     hourly.push_back(s);
   }
@@ -139,7 +142,7 @@ std::string open_meteo_url(std::string_view base_url, const LatLng& where) {
   url += coords;
   url +=
       "&hourly=temperature_2m,apparent_temperature,cloud_cover,precipitation,weather_code,"
-      "wind_speed_10m,uv_index,direct_normal_irradiance"
+      "wind_speed_10m,uv_index,direct_normal_irradiance,shortwave_radiation"
       "&timeformat=unixtime&timezone=GMT&past_days=1&forecast_days=7";
   return url;
 }
@@ -255,8 +258,7 @@ ComfortAssessment assess_walk_comfort(const WeatherSample& w, const SunPosition&
 // ------------------------------------------------------------------ service
 
 WeatherService::WeatherService(LatLng location, HttpGet get, WeatherServiceOptions options, NowFn now)
-    : location_(location),
-      url_(open_meteo_url(options.base_url, location)),
+    : url_(open_meteo_url(options.base_url, location)),
       cache_(
           [get = std::move(get), url = url_] {
             if (!get) throw WeatherError("WeatherService: no HTTP client");

@@ -10,6 +10,10 @@ All endpoints return JSON. Errors return `{"error": "..."}` with one of these st
 | `429` | Rate limit: 20 requests/s per IP (configurable), 5 sign-in attempts then 1 per 12 s, 20 assistant questions/hour per account |
 | `502` | The assistant's model provider failed |
 
+The trip endpoints (`/api/info` through `/api/walk/departures` and `/api/weather`) are also answered
+by the offline engine in the browser, with the same parameters and JSON plus `"engine": "device"`;
+features that need the server (weather, traffic, accounts, assistant) report as off there.
+
 Points are `lat,lng`. Wherever `from` / `to` is accepted, up to 32 points separated by `;` may be
 given (for example a building's `accessPoints`); the route uses whichever pair is cheapest, found
 with one multi-source / multi-target search. `fromName` / `toName` (optional) label the ends
@@ -20,7 +24,8 @@ with one multi-source / multi-target search. `fromName` / `toName` (optional) la
 | Endpoint | Description |
 |---|---|
 | `GET /api/health` | Liveness check |
-| `GET /api/info` | Region, bounds, timezone, graph size, walking data, and `features` (`weather`, `traffic`, `accounts`, `assistant`) |
+| `GET /api/info` | Region, bounds, timezone, graph size, walking data, `features` (`weather`, `traffic`, `accounts`, `assistant`) and `offline` (`engine`: whether the WebAssembly engine is built; `files[]` of `{name, url, bytes}`; total `bytes`) |
+| `GET /map-data/{name}.json` | The map files listed in `offline.files` (`drive`, `places`, `campus`, `walk`, `shade`, `water`), for offline maps |
 | `GET /api/nearest?lat=&lng=` | Snap a point to the nearest intersection |
 | `GET /api/search?q=&limit=8` | Places, campus buildings, streets and intersections. Buildings add `code`, `accessPoints` (entrances, or outline points) and `entrancesMapped` |
 | `GET /api/sun?time=` | Sun azimuth / elevation over the map |
@@ -83,12 +88,15 @@ fastest route), the departure `time`, a `label` ("Fastest", "Shortest" or "Least
 | `avoidStairs` | `false` \| `true`: step-free route (no stairs or `wheelchair=no` ways) |
 | `preferLit` | `true` \| `false`: after dark, prefer lit ways |
 | `viaWater` | `false` \| `true`: stop at the drinking fountain that adds the least cost |
+| `coolSurfaces` | `false` \| `true`: dog-safe, avoid pavement over 125 °F (needs live weather) |
 | `alternatives` | `false` \| `true`: also return the walks for the other shade preferences |
 | `algorithm`, `explored` | as for `/api/route` |
 
 The response has `preferred` and `shortest` routes (each with `summary`: distance, duration,
-`shadePct`, `litPct`, `unlitPct`; `geometry`; shaded/sunny `runs`; `steps` on `preferred`), plus
-`sun`, `sunStrength`, `weather`, `lighting` (whether the night preference applied), `avoidStairs`
+`shadePct`, `litPct`, `unlitPct`, `hotPct` (on pavement over 125 °F), `maxSurfaceC` (hottest
+surface, `null` without weather); `geometry`; shaded/sunny `runs`; `steps` on `preferred`), plus
+`sun`, `sunStrength`, `weather`, `surfaceHeat` (`{airC, ghiWm2, thresholdC}` used for pavement
+temperatures, or `null`), `coolSurfaces`, `lighting` (whether the night preference applied), `avoidStairs`
 and `via` (`{name, position}` of the water stop), `label` (e.g. "Balanced shade"), and with
 `alternatives=true` an `alternatives[]` array of walks (`label`, `preference`, `summary`, `geometry`,
 `runs`, `steps`) for the other shade preferences that take different paths.

@@ -1,4 +1,5 @@
-# Umbra server image: a small Debian runtime with the C++ binary, web UI and Tempe data.
+# Umbra server image: a small Debian runtime with the C++ binary, web UI, Tempe data
+# and the offline engine (the same C++ compiled to WebAssembly).
 #
 #   docker build -t umbra .
 #   docker run --rm -p 8080:8080 -v umbra-data:/app/var umbra      # http://localhost:8080
@@ -7,6 +8,15 @@
 # Hosting platforms that set $PORT (Render, Fly.io, Cloud Run, ...) are supported.
 # Put it behind HTTPS and set UMBRA_HTTPS=on: browsers only share location with
 # secure pages, and iOS only installs web apps from them. See docs/DEPLOYMENT.md.
+
+FROM emscripten/emsdk:7.0.5 AS wasm
+WORKDIR /src
+COPY CMakeLists.txt CMakePresets.json ./
+COPY cmake cmake
+COPY include include
+COPY src src
+RUN emcmake cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build build --target umbra_engine
 
 FROM debian:trixie AS build
 RUN apt-get update \
@@ -28,6 +38,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /src/build/umbra_server /app/umbra_server
 COPY web web
+COPY --from=wasm /src/build/umbra-engine.mjs /src/build/umbra-engine.wasm web/offline/
 COPY data data
 ENV UMBRA_HOST=0.0.0.0 \
     UMBRA_WEB_DIR=/app/web \

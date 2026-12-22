@@ -69,7 +69,6 @@ class SearchIndex {
 
   [[nodiscard]] const SearchEntry& entry(std::uint32_t id) const { return entries_.at(id); }
   [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
-  [[nodiscard]] std::size_t vocabulary_size() const noexcept { return vocabulary_.size(); }
 
   /// Normalise text into search tokens (exposed for testing).
   [[nodiscard]] static std::vector<std::string> tokenize(std::string_view text);

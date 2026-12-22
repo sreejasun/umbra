@@ -35,7 +35,7 @@ RoadGraph freeway_vs_street() {
 /// Reference implementation: Bellman-Ford, O(V * E). Slow but obviously correct.
 std::vector<double> bellman_ford(const RoadGraph& g, NodeId source, Metric metric) {
   std::vector<double> dist(g.node_count(), kInf);
-  dist[source] = 0;
+  dist.at(source) = 0;  // bounds-checked: GCC 15 cannot otherwise rule out an empty vector
   for (std::size_t round = 0; round + 1 < g.node_count(); ++round) {
     bool changed = false;
     for (NodeId u = 0; u < g.node_count(); ++u) {
@@ -255,7 +255,9 @@ TEST(AlternativePaths, RespectsTheLimitsOnRandomGraphs) {
       EXPECT_LE(routes[k].cost, routes[0].cost * limits.max_stretch + 1e-6);
       double shared = 0;
       for (EdgeId id : routes[k].edges) shared += used[id] ? g.edge(id).length_m : 0.0;
-      if (k > 0 && routes[k].length_m > 0) EXPECT_LE(shared / routes[k].length_m, limits.max_shared + 1e-9);
+      if (k > 0 && routes[k].length_m > 0) {
+        EXPECT_LE(shared / routes[k].length_m, limits.max_shared + 1e-9);
+      }
       for (EdgeId id : routes[k].edges) used[id] = true;
     }
   }
