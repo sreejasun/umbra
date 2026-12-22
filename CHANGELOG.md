@@ -5,6 +5,21 @@ All notable changes to Umbra. Dates are in UTC.
 ## [Unreleased]
 
 ### Added
+- **Ask Umbra on Groq, and more useful:** streamed answers (server-sent events, with "Planning a
+  walk…" progress), chat memory for follow-up questions, awareness of the trip on screen, route
+  settings and saved places (passed to the model by name, never as coordinates), local times
+  ("6 pm", "tomorrow 7:30"), and five new tools: `find_water`, `save_place`, `set_route_options`,
+  `open_screen`, `start_navigation`. `/api/weather` adds pavement temperatures. Tool results reach
+  the model already in US units (miles, minutes, °F), so it quotes numbers instead of converting
+  them, and walks after dark are described by lighting rather than shade.
+- Ask Umbra answers any question (general ones from the model's own knowledge), finds places by kind
+  and nearest first ("closest grocery store?"), and always answers on its last round. Search (app and
+  assistant) also matches place categories: "supermarket", "clothes", "shopping center".
+- `app_help` assistant tool: a guide to every screen, setting, SOS, offline maps and the algorithms, so
+  questions about using the app are answered accurately. The chat strips Markdown bold and headings.
+- **HERE request limit:** live traffic makes at most `UMBRA_TRAFFIC_LIMIT` requests a month
+  (default 4,000, under HERE's free 5,000), at most a day's share per day, counted in a file that
+  survives restarts (`UMBRA_TRAFFIC_USAGE`); past it, drives use normal-traffic times.
 - **Offline maps:** the trip endpoints compiled to WebAssembly (Emscripten) and run in a Web Worker,
   so drives and shaded walks work with no connection after a 21 MB download in Settings; answers
   are identical to the server's. Server: `/map-data/{name}.json` and `offline` in `/api/info`;
@@ -53,6 +68,11 @@ All notable changes to Umbra. Dates are in UTC.
   instead of reusing the last known position, which could be stale.
 
 ### Changed
+- The assistant uses Groq's Chat Completions API (`GROQ_API_KEY`, `UMBRA_GROQ_MODEL`,
+  `UMBRA_GROQ_REASONING`, `UMBRA_GROQ_URL`) instead of xAI (`XAI_API_KEY`, `UMBRA_XAI_*` are gone).
+  `/api/assistant` now streams `text/event-stream`.
+- On desktop, Ask Umbra opens as a chat window in the top-right corner instead of the left panel,
+  and the route is re-framed beside it; the round buttons and SOS move to its left.
 - CI: any compiler warning now fails the build; one retry for transient dependency downloads;
   superseded runs are cancelled; read-only permissions and job time limits; actions updated
   (checkout v7, setup-node v7, CodeQL v4) off the deprecated Node.js 20; Dependabot groups action

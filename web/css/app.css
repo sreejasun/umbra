@@ -382,6 +382,17 @@ body[data-listening="true"] .fab--sos { box-shadow: 0 0 0 4px rgba(200, 30, 30, 
   /* Zoom buttons under the round buttons on the right. */
   .leaflet-top.leaflet-right { top: 128px; }
   .leaflet-top.leaflet-right .leaflet-control { margin-right: 18px; }
+  /* Ask Umbra opens as a chat window in the right corner, so the route stays in view;
+     the round buttons (SOS included) and zoom move to its left. */
+  body[data-view="assistant"] .sheet {
+    left: auto;
+    right: 16px;
+    top: 16px;
+    height: min(680px, calc(100dvh - 32px));
+    max-height: none;
+  }
+  body[data-view="assistant"] .fabs { right: calc(var(--panel-width) + 32px); }
+  body[data-view="assistant"] .leaflet-top.leaflet-right { right: calc(var(--panel-width) + 16px); }
 }
 
 /* ------------------------------------------------------------------- Pages */
@@ -739,6 +750,8 @@ button.menu-item { width: 100%; border-width: 0 0 1px; border-style: solid; bord
 .assistant__msg--bot { background: var(--surface-muted); }
 .assistant__msg--user { justify-self: end; background: var(--accent); color: #fff; }
 .assistant__msg.is-pending { color: var(--text-subtle); }
+.assistant__actions { list-style: none; }
+#assistant-new { margin-left: auto; }
 .assistant__form { display: flex; gap: 8px; padding-top: 10px; }
 .assistant__form .input { flex: 1; min-width: 0; }
 

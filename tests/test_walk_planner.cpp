@@ -260,7 +260,7 @@ TEST_F(WalkOptionsTest, UnknownLightingIsOnlyMildlyPenalised) {
 
 TEST_F(WalkOptionsTest, StopsAtTheCheapestWaterPoint) {
   auto planner = make(0, 0, {{"Far fountain", at(25, 200)}, {"Detour fountain", at(25, 55)}});
-  EXPECT_EQ(planner->stop_count(), 1U) << "the far fountain is off the network";
+  EXPECT_EQ(planner->stops().size(), 1U) << "the far fountain is off the network";
   const std::vector<LatLng> from{at(0, 0)};
   const std::vector<LatLng> to{at(50, 0)};
   const WalkPlan plan = planner->plan_via_stop(from, to, {kWinterNight, ShadePreference::kShortest});

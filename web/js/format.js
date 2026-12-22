@@ -38,3 +38,11 @@ export function formatMegabytes(bytes) {
 export function formatTemperature(celsius) {
   return `${Math.round((celsius * 9) / 5 + 32)}°F`;
 }
+
+/**
+ * The assistant's reply as plain text: models write Markdown even when asked not to, and the
+ * chat shows text as is (textContent), so drop bold markers and heading hashes.
+ */
+export function plainText(text) {
+  return text.replace(/\*\*|__/g, "").replace(/^#{1,6}\s+/gm, "");
+}

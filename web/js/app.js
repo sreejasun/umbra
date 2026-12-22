@@ -235,10 +235,24 @@ function measureHeader() {
   updateMapPadding();
 }
 
+let panelOnRight = false;
+
 function updateMapPadding() {
   const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top-h")) || 64;
   if (window.matchMedia("(min-width: 860px)").matches) {
-    view.setPadding({ top: 16, left: 16 + 400 + 16, bottom: 16, right: 70 });
+    // The panel is on the left, except the assistant's chat window on the right (see app.css);
+    // when it switches sides, the route is framed again so it is not left under the panel.
+    const panel = 16 + 400 + 16;
+    const chatOnRight = currentPath === "/assistant";
+    view.setPadding(
+      chatOnRight
+        ? { top: top + 32, left: 16, bottom: 16, right: panel + 70 }
+        : { top: 16, left: panel, bottom: 16, right: 70 },
+    );
+    if (chatOnRight !== panelOnRight) {
+      panelOnRight = chatOnRight;
+      view.refit();
+    }
   } else {
     const covered = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sheet-offset")) || 0;
     view.setPadding({ top: top + 24, left: 12, bottom: covered + 12, right: 64 });
@@ -365,11 +379,13 @@ function startOptionalFeatures(features) {
   }
   if (!features.assistant) {
     $("assistant-intro").textContent =
-      "Use a quick link above. (The AI assistant is off on this server: it needs an XAI_API_KEY.)";
+      "Use a quick link above. (The AI assistant is off on this server: it needs a GROQ_API_KEY.)";
   } else {
     assistant = new AssistantPanel({
       onRoute: showAssistantRoute,
-      getPosition: () => tracker.last,
+      onAction: applyAssistantAction,
+      onNavigate: () => go("/navigate"),
+      getContext: assistantContext,
       needsSignIn: () => Boolean(account) && !account.signedIn,
       openSignIn: () => go("/account"),
     });
@@ -1017,6 +1033,82 @@ function renderStats(route) {
         : "Both algorithms explored a similar number of nodes.";
   } else {
     $("cmp-note").textContent = "";
+  }
+}
+
+/**
+ * What the assistant may know: the user's position, the trip on screen and the
+ * route settings. Positions are resolved on the server and never reach the model.
+ */
+function assistantContext() {
+  const now = Math.floor(Date.now() / 60000) * 60; // whole minutes, like the zoned clock below
+  const zoned = unixToZoned(now, state.timezone);
+  const [y, m, d] = zoned.date.split("-").map(Number);
+  const utcOffsetMinutes = Math.round((Date.UTC(y, m - 1, d) / 1000 + zoned.minutes * 60 - now) / 60);
+  const position = tracker.last;
+  const point = (p) => [p.lat, p.lng];
+  return {
+    utcOffsetMinutes,
+    ...(position && { position: point(position) }),
+    trip: hasTrip()
+      ? {
+          mode: state.mode,
+          from: point(state.origin),
+          to: point(state.destination),
+          fromName: (state.labels.origin ?? "").slice(0, 120),
+          toName: (state.labels.destination ?? "").slice(0, 120),
+          depart: departureTime(),
+        }
+      : null,
+    settings: {
+      shade: state.shade,
+      step_free: state.avoidStairs,
+      dog_safe: state.coolSurfaces,
+      via_water: state.viaWater,
+      avoid_glare: state.avoidGlare,
+      low_visor: state.lowVisor,
+    },
+  };
+}
+
+/** Screens the assistant can open (open_screen) and settings it can change (set_route_options). */
+const ASSISTANT_SCREENS = {
+  settings: "/settings",
+  offline: "/settings",
+  safety: "/safety",
+  account: "/account",
+  options: "/options",
+  steps: "/directions/steps",
+  best_time: "/departures",
+  about: "/about",
+};
+const ASSISTANT_TOGGLES = {
+  step_free: ["avoidStairs", "stairs-toggle"],
+  dog_safe: ["coolSurfaces", "heat-toggle"],
+  via_water: ["viaWater", "water-toggle"],
+  avoid_glare: ["avoidGlare", "glare-toggle"],
+  low_visor: ["lowVisor", "visor-toggle"],
+};
+
+function applyAssistantAction(action) {
+  if (action.type === "open") {
+    go(ASSISTANT_SCREENS[action.screen] ?? "/");
+    if (action.screen === "offline") $("offline-section").scrollIntoView({ block: "center" });
+  } else if (action.type === "options") {
+    if (action.mode) {
+      selectOption("mode", action.mode);
+      applyMode();
+    }
+    if (action.shade) selectOption("shade", action.shade);
+    for (const [key, [field, id]] of Object.entries(ASSISTANT_TOGGLES)) {
+      if (typeof action[key] !== "boolean") continue;
+      state[field] = action[key];
+      $(id).checked = action[key];
+    }
+    savePrefs();
+    if (hasTrip()) computeRoute();
+  } else if (action.type === "placesChanged") {
+    account?.refreshLists();
   }
 }
 

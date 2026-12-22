@@ -264,34 +264,110 @@ void register_account_routes(httplib::Server& server, const ApiContext& ctx) {
 
 // ----------------------------------------------------------- assistant
 
+constexpr std::size_t kMaxHistory = 12;
+constexpr std::size_t kMaxSavedPlacesForAssistant = 20;
+
+/// The question and what the app sent about its state (see docs/API.md).
+AssistantRequest assistant_request(const json& body, const ApiContext& ctx, std::optional<std::int64_t> user_id) {
+  AssistantRequest r;
+  r.question = body_string(body, "question");
+  if (r.question.empty() || r.question.size() > 500) throw BadRequest("'question' must be 1-500 characters");
+  r.now = now_unix();
+  r.user_id = user_id;
+
+  if (const auto it = body.find("history"); it != body.end()) {
+    if (!it->is_array() || it->size() > kMaxHistory) throw BadRequest("'history' must be at most 12 messages");
+    for (const json& turn : *it) {
+      const std::string role = turn.is_object() ? turn.value("role", std::string{}) : "";
+      const auto content = turn.is_object() ? turn.find("content") : turn.end();
+      if ((role != "user" && role != "assistant") || content == turn.end() || !content->is_string() ||
+          content->get<std::string>().size() > 2000) {
+        throw BadRequest("'history' items must be {role: 'user' | 'assistant', content: text up to 2000 characters}");
+      }
+      r.history.push_back({role, content->get<std::string>()});
+    }
+  }
+  if (const auto it = body.find("utcOffsetMinutes"); it != body.end()) {
+    if (!it->is_number_integer() || *it < -720 || *it > 840) throw BadRequest("'utcOffsetMinutes' must be -720..840");
+    r.utc_offset_min = it->get<int>();
+  }
+
+  std::optional<LatLng> position;
+  if (body.contains("position")) position = body_point(body, "position");
+
+  std::optional<ScreenTrip> trip;
+  if (const auto it = body.find("trip"); it != body.end() && !it->is_null()) {
+    if (!it->is_object()) throw BadRequest("'trip' must be an object");
+    ScreenTrip t;
+    t.mode = it->value("mode", std::string{});
+    if (t.mode != "walk" && t.mode != "drive") throw BadRequest("'trip.mode' must be 'walk' or 'drive'");
+    t.from = body_point(*it, "from");
+    t.to = body_point(*it, "to");
+    t.from_name = checked_name(body_string(*it, "fromName"), "trip.fromName");
+    t.to_name = checked_name(body_string(*it, "toName"), "trip.toName");
+    t.depart = it->contains("depart") && (*it)["depart"].is_number() ? parse_unix_time((*it)["depart"].dump()) : r.now;
+    trip = std::move(t);
+  }
+
+  RouteSettings settings;
+  if (const auto it = body.find("settings"); it != body.end() && it->is_object()) {
+    if (it->contains("shade")) settings.shade = to_string(parse_shade(body_string(*it, "shade")));
+    for (const char* key : {"step_free", "dog_safe", "via_water", "avoid_glare", "low_visor"}) {
+      if (it->value(key, false)) settings.on.emplace_back(key);
+    }
+  }
+
+  std::vector<std::pair<std::string, LatLng>> saved;
+  if (ctx.users != nullptr && user_id) {
+    for (const SavedPlace& p : ctx.users->places(*user_id)) {
+      if (saved.size() == kMaxSavedPlacesForAssistant) break;
+      saved.emplace_back(p.name, p.position);
+    }
+  }
+  describe_situation(r, ctx.region, position, trip, settings, saved);
+  return r;
+}
+
 void register_assistant_routes(httplib::Server& server, const ApiContext& ctx) {
   // Each question costs model tokens: 20 an hour per account (burst of 5).
   auto limiter = std::make_shared<RateLimiter>(20.0 / 3600.0, 5.0);
   server.Post("/api/assistant", guarded([&ctx, limiter](const httplib::Request& req, httplib::Response& res) {
     require_same_origin(req);
     std::string who = client_ip(req, ctx.trust_proxy);
+    std::optional<std::int64_t> user_id;
     if (ctx.users != nullptr) {
       const auto user = ctx.users->user_for_token(session_token(req));
       if (!user) throw Unauthorized("Sign in to use the trip assistant");
+      user_id = user->id;
       who = "user:" + std::to_string(user->id);
     }
     if (!limiter->allow(who)) throw TooManyRequests("You have asked a lot of questions. Try again later.");
+    AssistantRequest request = assistant_request(body_json(req), ctx, user_id);
 
-    const json body = body_json(req);
-    const std::string question = body_string(body, "question");
-    if (question.empty() || question.size() > 500) throw BadRequest("'question' must be 1-500 characters");
-    std::string context = "Current time: " + std::to_string(now_unix()) + " (Unix seconds); timezone " +
-                          ctx.region.timezone + "; map area: " + ctx.region.name + ".";
-    if (body.contains("position")) {
-      const LatLng me = body_point(body, "position");
-      context += " The user is at " + std::to_string(me.lat) + "," + std::to_string(me.lng) + ".";
-    }
-    try {
-      const AssistantAnswer answer = ctx.assistant->ask(question, context);
-      send_json(res, {{"answer", answer.text}, {"route", answer.route}, {"toolsUsed", answer.tools_used}});
-    } catch (const AssistantError& e) {
-      send_error(res, 502, e.what());
-    }
+    // Server-sent events: "tool" (a tool is running), "text" (answer text as it
+    // streams), then "done" with the whole answer, or "error".
+    res.set_header("Cache-Control", "no-store");
+    res.set_header("X-Accel-Buffering", "no");  // proxies must not hold the stream back
+    res.set_chunked_content_provider(
+        "text/event-stream", [&ctx, request = std::move(request)](std::size_t, httplib::DataSink& sink) {
+          const auto send = [&sink](const char* event, const json& data) {
+            const std::string message = std::string("event: ") + event + "\ndata: " + data.dump() + "\n\n";
+            sink.write(message.data(), message.size());
+          };
+          try {
+            const AssistantAnswer answer = ctx.assistant->ask(
+                request, {.on_text = [&](std::string_view text) { send("text", {{"text", text}}); },
+                          .on_tool = [&](const std::string& tool) { send("tool", {{"name", tool}}); }});
+            send("done", {{"answer", answer.text},
+                          {"route", answer.route},
+                          {"actions", answer.actions},
+                          {"toolsUsed", answer.tools_used}});
+          } catch (const AssistantError& e) {
+            send("error", {{"error", e.what()}});
+          }
+          sink.done();
+          return true;
+        });
   }));
 }
 

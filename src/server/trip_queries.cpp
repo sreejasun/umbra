@@ -394,7 +394,15 @@ json weather_query(const ApiContext& ctx, std::int64_t time) {
   if (ctx.weather == nullptr) throw RoutingError("Live weather is disabled on this server");
   const auto sample = weather_at(ctx, time);
   if (!sample) throw RoutingError("No weather forecast is available for that time");
-  return weather_json(*sample, sun_position(ctx.drive.graph().bounds().center(), time));
+  json body = weather_json(*sample, sun_position(ctx.drive.graph().bounds().center(), time));
+  // Pavement temperature estimates (dog paws, bare feet): see surface_heat.hpp.
+  if (const auto heat = surface_heat_at(ctx, time)) {
+    body["pavement"] = {{"asphaltSunC", round_to(surface_temperature_c(Surface::kAsphalt, *heat, false), 1)},
+                        {"concreteSunC", round_to(surface_temperature_c(Surface::kConcrete, *heat, false), 1)},
+                        {"shadedC", round_to(surface_temperature_c(Surface::kAsphalt, *heat, true), 1)},
+                        {"thresholdC", kHotSurfaceC}};
+  }
+  return body;
 }
 
 json departures_query(const ApiContext& ctx, const WalkQuery& q, std::int64_t start, std::int64_t step_s,

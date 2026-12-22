@@ -62,7 +62,7 @@ struct TrafficMatch {
 
 struct TrafficServiceOptions {
   std::string base_url = "https://data.traffic.hereapi.com/v7/flow";
-  /// Flow refreshes every 15 min: about 2,900 requests a month for the whole map.
+  /// Flow refreshes every 15 min: at most 96 requests a day for the whole map (the server also caps them per month).
   CachePolicy cache{std::chrono::minutes(15), std::chrono::minutes(2), std::chrono::minutes(45)};
 };
 

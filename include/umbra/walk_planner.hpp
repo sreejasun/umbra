@@ -144,7 +144,7 @@ class WalkPlanner {
 
   [[nodiscard]] const RouteService& network() const noexcept { return network_; }
   [[nodiscard]] const ShadeMap& shade_map() const noexcept { return *shade_; }
-  [[nodiscard]] std::size_t stop_count() const noexcept { return stops_.size(); }
+  [[nodiscard]] const std::vector<WalkStop>& stops() const noexcept { return stops_; }
 
  private:
   struct Costs;

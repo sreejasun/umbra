@@ -21,14 +21,14 @@ question in plain English.
 
 | | |
 |---|---|
-| **A real maps app** | Full-screen map with a floating search bar (Google / Apple Maps style); every screen has its own URL, so Back works; a bottom sheet on phones and a side panel on desktop; **2-3 route choices** to pick from; Profile & settings; light, dark or system theme. |
+| **A real maps app** | Full-screen map with a floating search bar (Google / Apple Maps style); every screen has its own URL, so Back works; a bottom sheet on phones and a side panel on desktop (Ask Umbra opens as a chat window in the right corner, beside the route); **2-3 route choices** to pick from; Profile & settings; light, dark or system theme. |
 | **Drive** | Fastest or shortest route with Dijkstra / A\*, one-way streets and speed limits; **live traffic** (HERE, optional key); **rain, fog and snow slowdowns** from FHWA road-weather research; **sun-glare avoidance**: steer away from roads heading into a low sun, with a setting for drivers whose visor doesn't shade their eyes. |
 | **Walk in shade** | Shadows from real buildings and trees for any date and time, traded off against distance (*"Adds 340 ft (+8%) to walk 25 more percentage points in the shade"*); **live weather** sets how much shade is worth and rates how pleasant the walk is. |
 | **Plan around the heat** | **Best time to leave** compares up to 16 departure times; **stop for water** routes via the drinking fountain that adds the least; **step-free** routes avoid stairs; after dark, routes prefer **lit streets**; **dog-safe** walks keep off pavement hot enough to burn paws (over 125 °F). |
 | **ASU buildings** | Search 194 buildings by name or code (*Hayden Library*, *COOR*, *MU*); routes end at the entrance that is quickest to reach. |
 | **Navigation** | Location shown as soon as the app opens; follow-me navigation with **spoken turns** and automatic re-routing. |
 | **Safety** | Opt-in **danger phrase** (speech recognition) or an **SOS** button starts a 10-second cancellable countdown, then texts your emergency contact your **current** location (a fresh GPS fix taken during the countdown) and offers a one-tap call to them or 911. |
-| **Ask Umbra** | The button at the bottom right. A Grok-powered assistant (optional key) that answers *"When is it coolest to walk to the MU today?"* by calling Umbra's own engine as tools (it never makes up a route), and *"Where do I set my emergency contact?"*. Quick links work without a key. |
+| **Ask Umbra** | The button at the bottom right. A chat assistant on Groq (optional key) that answers *"When is it coolest to walk to the MU today?"*, *"Is it too hot for my dog right now?"* or *"Where's the nearest water?"* by calling Umbra's own engine as tools (it never makes up a route), streams its answer as it writes, remembers the conversation for follow-ups (*"what about at 7?"*), knows the trip on screen and your saved places, and can operate the app: change route options, open a screen, save a place, offer navigation. Quick links work without a key. |
 | **Offline maps** | Download Tempe (21 MB) in Settings, then plan drives and shaded walks with no connection: the server's C++ engine, compiled to WebAssembly, runs on the phone and gives byte-identical routes. |
 | **Accounts** | Saved places and recent trips; export or delete everything at any time. |
 | **Anywhere** | Installable on iPhone and Android (web-app manifest, offline app and maps), dark mode, shareable links, accessible search. |
@@ -43,7 +43,7 @@ question in plain English.
 | **Backend** | C++20 HTTP server (cpp-httplib) with SQLite + libsodium accounts, live data refreshed on background threads (a slow provider never delays a request), an LLM tool-calling loop, rate limiting and a strict Content-Security-Policy. |
 | **One engine, two targets** | The trip endpoints are a library without HTTP, built natively for the server and with Emscripten into a 507 KB WebAssembly module (197 KB gzipped) that runs in a Web Worker. In Chrome on a 2020 Intel laptop it loads Tempe in ≈ 1.5 s, then plans a drive in ≈ 2 ms and a 3 km shaded walk in ≈ 130 ms, as fast as the native server on the same machine. |
 | **Fast** | A drive search takes **≈ 0.6 ms** and a shade-aware walk ≈ 15–20 ms; one process serves ~2,150 routes/s (see [Capacity](docs/DEPLOYMENT.md#5-capacity)). |
-| **Verified** | 175 GoogleTest cases (property tests against Bellman-Ford, brute force and all-pairs search; alternative-route limits; traffic / rain / snow / fog / night / glare / hot-pavement scenarios; the offline engine; account security; the assistant against a fake model) and 14 JavaScript tests (navigation, emergency location, safety, departures). CI runs Release and **ASan + UBSan** builds on Linux (GCC) and macOS (Clang) with **warnings as errors**, the WebAssembly build, a Docker smoke test and CodeQL. |
+| **Verified** | 191 GoogleTest cases (property tests against Bellman-Ford, brute force and all-pairs search; alternative-route limits; traffic / rain / snow / fog / night / glare / hot-pavement scenarios; the offline engine; account security; the assistant against a fake model) and 17 JavaScript tests (navigation, emergency location, safety, departures, event streams). CI runs Release and **ASan + UBSan** builds on Linux (GCC) and macOS (Clang) with **warnings as errors**, the WebAssembly build, a Docker smoke test and CodeQL. |
 
 <p align="center"><img src="docs/images/search.jpg" alt="Typing 'hayden' in the search bar suggests Hayden Library and other places, buildings and streets" width="760"></p>
 
@@ -156,11 +156,25 @@ or text 911 automatically. **This is a convenience, not a replacement for callin
 
 ## Ask Umbra
 
-The assistant sends the question to xAI's Grok with five tools: `search_places`, `plan_walk`,
-`plan_drive`, `get_weather` and `best_departure`. Grok decides which to call; the C++ server runs them
-on its own engine and returns the results; Grok writes the answer, and the route appears on the map.
-At most 6 model calls per question, 20 questions per hour per account, and the API key never leaves
-the server.
+The assistant runs on [Groq](https://groq.com) (`openai/gpt-oss-120b` by default) with eleven tools: five
+that compute (`search_places`, `plan_walk`, `plan_drive`, `get_weather` with pavement temperatures,
+`best_departure`), `find_water`, `app_help` (a guide to every screen and setting, so questions about the
+app are answered from facts rather than guesses), and four that act in the app (`set_route_options`, `open_screen`,
+`save_place`, `start_navigation`). The model decides which to call; the C++ server runs them on its
+own engine and streams the answer to the browser as server-sent events, showing what it is doing
+(*"Planning a walk…"*) and then the text as it is written; the route appears on the map.
+
+It answers any question: trips, places and weather come from the tools (place search also finds
+kinds of place, nearest first: *"closest grocery store?"* finds the nearest supermarket), and general
+questions (*"explain binary search"*, a recipe) from the model's own knowledge. Places it suggests
+come only from the map data, never from the model's memory.
+
+It knows the time, the trip on screen and your route settings, and follow-up questions carry the
+earlier turns of the chat. Places are passed **by name**: the model says `me`, `start`, `destination`
+or `Home`, and the server substitutes the coordinates, so your location and saved addresses are not
+sent to the model provider (results it asks for, such as the nearest fountains to you, can still hint
+at where you are). It understands local times (*"at 6 pm"*, *"tomorrow 7:30"*). At most 6 model
+calls per question, 20 questions per hour per account, and the API key never leaves the server.
 
 ## Benchmark
 
@@ -212,8 +226,8 @@ local SQLite file. Two optional features need your own key in `.env` (git-ignore
 
 | Variable | Enables | Where to get it |
 |---|---|---|
-| `HERE_API_KEY` | Live traffic | [HERE platform](https://platform.here.com) → REST API key (check the free allowance on your plan) |
-| `XAI_API_KEY` | Ask Umbra assistant | [xAI console](https://console.x.ai) (billed per token; `grok-4.7` is $2 / $6 per million input / output tokens) |
+| `HERE_API_KEY` | Live traffic | [HERE platform](https://platform.here.com) → REST API key. Umbra makes at most `UMBRA_TRAFFIC_LIMIT` requests a month (default 4,000, under the free 5,000), spread evenly over the days; after that, drives use normal-traffic times until the next month |
+| `GROQ_API_KEY` | Ask Umbra assistant | [Groq console](https://console.groq.com/keys): free tier with tight per-minute limits; above it `openai/gpt-oss-120b` is $0.33 / $0.71 per million input / output tokens. Any OpenAI-compatible Chat Completions endpoint works via `--groq-url` / `--model` |
 
 Without them the server simply hides those features. Google Maps is not needed: its terms restrict
 using its data with non-Google maps, and OpenStreetMap already provides everything Umbra routes on.
@@ -243,7 +257,7 @@ hand-written inputs, never shown to users.
 |---|---|---|---|
 | Roads, footways, buildings, trees, places, ASU buildings, fountains | OpenStreetMap via the Overpass API | ODbL | `scripts/fetch_all.sh`, committed in `data/` |
 | Weather forecast | [Open-Meteo](https://open-meteo.com/) | CC BY 4.0 | live, every 10 min |
-| Traffic flow | [HERE Traffic API v7](https://docs.here.com/traffic-api/docs/send-request-readme) | HERE terms | live, every 15 min (with a key) |
+| Traffic flow | [HERE Traffic API v7](https://docs.here.com/traffic-api/docs/send-request-readme) | HERE terms | live, every 15 min (with a key), capped per month |
 | Map tiles | OpenStreetMap | ODbL | live |
 
 **ETL.** *Extract:* the `scripts/fetch_*.sh` Overpass queries (retried across mirrors). *Transform
@@ -275,7 +289,7 @@ flowchart LR
     Walk --> API
     Text --> API
     DB[(SQLite<br/>accounts)] --> API
-    API --> Agent[Trip assistant<br/>Grok tool calls]
+    API --> Agent[Trip assistant<br/>Groq tool calls, streamed]
     Agent --> Drive
     Agent --> Walk
     API --> UI[Web app / PWA<br/>Leaflet]
@@ -314,7 +328,7 @@ Every endpoint: [docs/API.md](docs/API.md).
 ├── web/                    Web app: HTML, CSS, ES modules (screens, sheet, map, search, navigation,
 │                           safety, account, assistant, offline maps + engine worker), manifest,
 │                           service worker, icons; offline/ holds the built WebAssembly engine
-├── tests/                  GoogleTest suite (175 cases), web/ unit tests (Node, 14), hand-written fixtures
+├── tests/                  GoogleTest suite (191 cases), web/ unit tests (Node, 17), hand-written fixtures
 ├── tools/benchmark.cpp     Dijkstra vs A* benchmark
 ├── scripts/                fetch_all.sh, per-dataset Overpass scripts, build_wasm.sh
 ├── data/                   Bundled Tempe extracts (ODbL)

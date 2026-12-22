@@ -2,8 +2,10 @@
 // services (weather, traffic, accounts, assistant) and serves the JSON API and
 // the web UI. See `umbra_server --help` and docs/DEPLOYMENT.md.
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -14,6 +16,7 @@
 #include "server/config.hpp"
 #include "server/http_api.hpp"
 #include "server/http_client.hpp"
+#include "server/request_budget.hpp"
 #include "server/security.hpp"
 #include "umbra/osm_loader.hpp"
 #include "umbra/route_service.hpp"
@@ -67,7 +70,7 @@ std::unique_ptr<umbra::WalkPlanner> load_walking(const umbra::server::Config& cf
     }
     auto planner = std::make_unique<umbra::WalkPlanner>(*walk_service, shade, std::move(stops));
     std::cout << "  walking:     " << walk_service->graph().node_count() << " nodes, " << shade->building_count()
-              << " buildings, " << shade->tree_count() << " trees, " << planner->stop_count() << " water stops ("
+              << " buildings, " << shade->tree_count() << " trees, " << planner->stops().size() << " water stops ("
               << ms_since(t0) << " ms)\n";
     return planner;
   } catch (const std::exception& e) {
@@ -137,15 +140,44 @@ int main(int argc, char** argv) {
     std::cout << "  weather:     live from Open-Meteo (refreshed every 10 min)\n";
   }
 
+  // Every HERE request is counted against a monthly limit kept below the free allowance;
+  // once it (or the day's share) is used, routes fall back to free-flow times.
+  std::unique_ptr<srv::RequestBudget> here_budget;  // outlives `traffic`, whose fetches use it
   std::unique_ptr<umbra::TrafficService> traffic;
-  if (!cfg.here_api_key.empty() && online) {
+  if (!cfg.here_api_key.empty() && online && cfg.traffic_limit > 0) {
+    try {
+      const fs::path usage(cfg.traffic_usage);
+      if (usage.has_parent_path()) fs::create_directories(usage.parent_path());
+      here_budget = std::make_unique<srv::RequestBudget>(usage, cfg.traffic_limit);
+    } catch (const std::exception& e) {
+      std::cerr << "warning: live traffic disabled: " << e.what() << "\n";
+    }
+  }
+  if (here_budget) {
+    const umbra::HttpGet counted_get = [&budget = *here_budget, get, paused = std::make_shared<std::atomic<bool>>()](
+                                           const std::string& url) {
+      if (!budget.try_spend()) {
+        if (!paused->exchange(true)) {
+          // One write, so the line is not split by output from other threads.
+          std::cerr << std::format("traffic: HERE request limit reached ({} of {} this month, {} a day); "
+                                   "live traffic paused\n",
+                                   budget.used_this_month(), budget.monthly_limit(), budget.daily_limit());
+        }
+        throw umbra::TrafficError("HERE request limit reached");
+      }
+      paused->store(false);
+      return get(url);
+    };
     umbra::TrafficServiceOptions options;
     options.base_url = cfg.traffic_url;
     options.cache.background = true;  // requests never wait for HERE
-    traffic = std::make_unique<umbra::TrafficService>(graph, cfg.here_api_key, get, options);
+    traffic = std::make_unique<umbra::TrafficService>(graph, cfg.here_api_key, counted_get, options);
     (void)traffic->current();  // start the first fetch now
-    std::cout << "  traffic:     live from HERE (refreshed every 15 min)\n";
-  } else {
+    std::cout << "  traffic:     live from HERE (refreshed every 15 min; " << here_budget->used_this_month() << " of "
+              << cfg.traffic_limit << " requests used this month)\n";
+  } else if (!cfg.here_api_key.empty() && cfg.traffic_limit == 0) {
+    std::cout << "  (no live traffic; UMBRA_TRAFFIC_LIMIT is 0)\n";
+  } else if (cfg.here_api_key.empty()) {
     std::cout << "  (no live traffic; set HERE_API_KEY to enable it)\n";
   }
 
@@ -166,19 +198,21 @@ int main(int argc, char** argv) {
                       {cfg.region, cfg.timezone}, cfg.https, cfg.trust_proxy};
 
   std::unique_ptr<srv::TripAssistant> assistant;
-  if (!cfg.xai_api_key.empty() && online) {
-    const umbra::HttpPost post = [](const std::string& url, const std::string& body,
-                                    const std::vector<std::string>& headers) {
-      return srv::http_post(url, body, headers, std::chrono::seconds(60));
+  if (!cfg.groq_api_key.empty() && online) {
+    const umbra::HttpPostStream post = [](const std::string& url, const std::string& body,
+                                          const std::vector<std::string>& headers,
+                                          const std::function<bool(std::string_view)>& on_data) {
+      srv::http_post_stream(url, body, headers, on_data, std::chrono::seconds(60));
     };
     srv::AssistantOptions options;
-    options.model = cfg.xai_model;
-    options.url = cfg.xai_url;
-    assistant = std::make_unique<srv::TripAssistant>(post, cfg.xai_api_key, srv::trip_tools(ctx), options);
+    options.model = cfg.groq_model;
+    options.url = cfg.groq_url;
+    options.reasoning_effort = cfg.groq_reasoning;
+    assistant = std::make_unique<srv::TripAssistant>(post, cfg.groq_api_key, srv::trip_tools(ctx), options);
     ctx.assistant = assistant.get();
-    std::cout << "  assistant:   " << cfg.xai_model << " via the xAI API\n";
+    std::cout << "  assistant:   " << cfg.groq_model << " via the Groq API\n";
   } else {
-    std::cout << "  (no trip assistant; set XAI_API_KEY to enable it)\n";
+    std::cout << "  (no trip assistant; set GROQ_API_KEY to enable it)\n";
   }
 
   // -------------------------------------------------------------------- HTTP

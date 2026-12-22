@@ -79,7 +79,8 @@ void RouteService::build_search_index(std::vector<Place> places) {
     SearchEntry entry{building ? EntryKind::kBuilding : EntryKind::kPlace,
                       std::move(place.name),
                       std::move(subtitle),
-                      std::move(place.keywords),
+                      // The category is searchable too: "supermarket", "clothes", "shopping center".
+                      place.keywords + " " + place.category,
                       place.position,
                       place.importance};
     entry.code = std::move(place.code);

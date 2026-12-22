@@ -54,20 +54,22 @@ Microphone, voice, texting, calling and the home-screen install need a real phon
 docker build -t umbra .
 docker run -d -p 8080:8080 -v umbra-data:/app/var \
   -e UMBRA_HTTPS=on -e UMBRA_TRUST_PROXY=on \
-  -e HERE_API_KEY=... -e XAI_API_KEY=... \
+  -e HERE_API_KEY=... -e GROQ_API_KEY=... \
   umbra
 ```
 
 Platforms that build from a `Dockerfile` and give you HTTPS (Render, Fly.io, Google Cloud Run,
 Railway) work as is; they set `$PORT`, which Umbra honours. Put API keys in the platform's
 **secret** settings, never in the repository. Mount a persistent volume at `/app/var` if you
-enable accounts, or users and their saved places are lost on every restart.
+enable accounts, or users and their saved places are lost on every restart. The volume also keeps the
+count of HERE traffic requests, so the monthly limit holds across restarts.
 
 | Setting | When |
 |---|---|
 | `UMBRA_HTTPS=on` | Always behind HTTPS: sends HSTS and marks the session cookie `Secure` |
 | `UMBRA_TRUST_PROXY=on` | Behind the platform's load balancer, so rate limits see real client IPs |
 | `UMBRA_RATE_LIMIT` | Requests/s per IP (default 20). Raise it if many users share one IP (campus Wi-Fi) |
+| `UMBRA_TRAFFIC_LIMIT` | HERE requests per month (default 4,000, under the free 5,000). Lower it if other apps use the same key; with several instances, divide it between them |
 | `UMBRA_DB=off` | Run without accounts (no database needed) |
 
 The image includes the offline engine (built in its WebAssembly stage), so **Settings → Offline maps**
@@ -98,7 +100,8 @@ Measured on an 8-core laptop (Apple clang 21, `-O3`, rate limit off, ApacheBench
 clients): about **2,150 drive routes/s**, **320 shade-aware walks/s** and **13,000 searches/s**
 from one process using ~40 MB of RAM for the map. An active user plans a route every 30 s or so,
 so one small instance serves hundreds of simultaneous users. Live weather and traffic are fetched
-once per refresh interval for everyone, so upstream usage does not grow with users. The assistant
+once per refresh interval for everyone, so upstream usage does not grow with users (and HERE
+requests are capped per month). The assistant
 is the expensive part: each question costs model tokens, hence its per-account limit.
 
 Offline maps are a one-time 21 MB download per device. The server sends the files uncompressed; a CDN

@@ -20,6 +20,7 @@ add_executable(umbra_tests
   test_user_store.cpp
   test_security.cpp
   test_assistant.cpp
+  test_request_budget.cpp
 )
 target_include_directories(umbra_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(umbra_tests PRIVATE umbra_server_lib umbra_offline GTest::gtest_main)
