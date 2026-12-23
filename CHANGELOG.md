@@ -67,6 +67,8 @@ All notable changes to Umbra. Dates are in UTC.
   installable web app (PWA), Dockerfile, CodeQL and Dependabot.
 
 ### Fixed
+- Directions to a new place without a start no longer show the previous trip's routes, weather and
+  departure time: leaving a trip empties the route panel and resets the time to "Leave now".
 - Docs claimed a shade-aware walk takes 15–20 ms; measured, it is about 40 ms median for a 1.7 km walk.
 - Two GCC 15 warnings in the tests (a dangling `else` around a GoogleTest macro, a possible null
   dereference GCC could not rule out); GoogleTest's own warnings are silenced for its targets only.

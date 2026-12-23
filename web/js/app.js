@@ -789,8 +789,21 @@ function clearTrip() {
   view.removeMarker("origin");
   view.removeMarker("destination");
   for (const box of Object.values(searchBoxes)) box.setValue("");
+  clearRouteList();
+  // A new trip starts from "Leave now", like a new search in other maps apps.
+  setTimeToNow();
+  updateTimeUi();
+  refreshSun();
   setBusy(false);
   syncUrl();
+}
+
+/** Empty the route panel, so the next trip never shows the last one's routes before it has its own. */
+function clearRouteList() {
+  $("route-list").replaceChildren();
+  $("route-note").hidden = true;
+  $("route-actions").hidden = true;
+  renderWeather(null);
 }
 
 // ------------------------------------------------------------------ routing
@@ -947,7 +960,8 @@ function renderRouteList(route) {
   $("route-note").hidden = !note;
   $("route-note").textContent = note;
   $("save-place").hidden = !account;
-  $("nav-start").hidden = !tracker.supported || !state.choices.length;
+  $("route-actions").hidden = !state.choices.length;
+  $("nav-start").hidden = !tracker.supported;
   renderStats(route);
   const chosen = selectedRoute();
   renderDirections(chosen ? chosen.steps : []);
