@@ -22,6 +22,7 @@ All notable changes to Umbra. Dates are in UTC.
 - `app_help` assistant tool: a guide to every screen, setting, SOS, offline maps and the algorithms, so
   questions about using the app are answered accurately. The chat strips Markdown bold and headings.
   Walk results leave out street lighting in daylight (the model read it as sunshine).
+- README: a narrated 90-second demo video under the description.
 - README: Ask Umbra screenshot; the phone settings screenshot now shows Offline maps.
 - **Technical report** (`docs/REPORT.md`): a research-paper-style write-up of every feature with
   figures, an evaluation on real weather and a user guide. The README is now a summary that links to
@@ -71,6 +72,9 @@ All notable changes to Umbra. Dates are in UTC.
   installable web app (PWA), Dockerfile, CodeQL and Dependabot.
 
 ### Fixed
+- A push could fail CI, and skip publishing the image, when GitHub never assigned a macOS runner (the
+  job is cancelled without running a step, which `continue-on-error` does not cover). The macOS build
+  moved to its own workflow (`macos.yml`), weekly and on demand; CI builds and tests on Linux.
 - On iPhone, tapping a text box (search, sign-in, settings, Ask Umbra) no longer zooms the whole app
   in: text boxes use a 16 px font, the size below which Safari zooms on focus.
 - Directions to a new place without a start no longer show the previous trip's routes, weather and

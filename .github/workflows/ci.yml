@@ -19,9 +19,6 @@ jobs:
     name: ${{ matrix.os }} · ${{ matrix.compiler }} · ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # GitHub's hosted macOS runners are often unavailable ("job was not acquired"), so the
-    # macOS build is informative only; GCC and Clang, with sanitizers, are required on Linux.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,20 +27,16 @@ jobs:
           - { os: ubuntu-latest, compiler: gcc, preset: release }
           - { os: ubuntu-latest, compiler: gcc, preset: debug }
           - { os: ubuntu-latest, compiler: clang, preset: debug }
-          - { os: macos-latest, compiler: clang, preset: release }
+        # macOS builds in macos.yml: a hosted macOS runner that never starts would fail this run and
+        # block publishing the image.
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install dependencies (Linux)
-        if: runner.os == 'Linux'
+      - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config libcurl4-openssl-dev libsqlite3-dev libsodium-dev
-
-      - name: Install dependencies (macOS; libcurl and SQLite ship with the SDK)
-        if: runner.os == 'macOS'
-        run: brew install ninja libsodium
 
       - uses: actions/setup-node@v7
         with:
@@ -54,7 +47,7 @@ jobs:
       - name: Configure
         run: |
           compilers=""
-          if [ "$RUNNER_OS" = Linux ] && [ "${{ matrix.compiler }}" = clang ]; then
+          if [ "${{ matrix.compiler }}" = clang ]; then
             compilers="-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"
           fi
           configure() { cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON $compilers; }

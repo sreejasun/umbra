@@ -28,5 +28,6 @@ scripts/build_wasm.sh                                                           
 
 ## Pull requests
 
-Describe what changed and how you tested it (see the template). CI builds and tests on Linux and
-macOS, with and without sanitizers, builds the WebAssembly engine and the Docker image and runs CodeQL.
+Describe what changed and how you tested it (see the template). CI builds and tests on Linux with
+GCC and Clang, with and without sanitizers, builds the WebAssembly engine and the Docker image and runs
+CodeQL. A separate macOS build runs weekly and on demand (Actions → macOS build → Run workflow).

@@ -10,6 +10,8 @@ drives around live traffic, bad weather and a low sun in your eyes. It installs 
 turn-by-turn directions, works **with no connection** by running the same C++ engine on the phone as
 WebAssembly, and answers questions in plain English.
 
+[![Umbra's narrated 90-second demo: the real app on a phone, from finding a shady walk on a 113 °F evening to dog-safe routes, night walks, the trip assistant, SOS and drives](docs/images/demo-video.jpg)](docs/media/umbra-demo.mp4)
+
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![CodeQL](../../actions/workflows/codeql.yml/badge.svg)](../../actions/workflows/codeql.yml)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)
@@ -146,7 +148,7 @@ city's bounding box ([report §6.1](docs/REPORT.md#61-installation)).
 ├── scripts/                fetch_all.sh, per-dataset Overpass scripts, build_wasm.sh
 ├── deploy/oracle/          Public instance: Docker Compose + Caddy (HTTPS), auto-update and backup timers
 ├── data/                   Bundled Tempe extracts (ODbL)
-├── docs/                   REPORT, ARCHITECTURE, API, DEPLOYMENT, images
+├── docs/                   REPORT, ARCHITECTURE, API, DEPLOYMENT, images, demo video
 ├── cmake/                  Dependencies, warnings, FindSodium
 ├── .github/                CI, image publishing, CodeQL, Dependabot; contributing and security guides
 └── Dockerfile              Production image (non-root, volume for accounts)

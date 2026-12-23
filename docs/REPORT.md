@@ -748,8 +748,8 @@ interval for all users, so upstream usage does not grow with the number of users
   engine, account security, and the assistant against a scripted model that streams its reply in
   7-byte pieces.
 * **Continuous integration** on every change: Release builds with GCC, Debug builds with
-  AddressSanitizer and UndefinedBehaviorSanitizer with both GCC and Clang, a macOS build, all with
-  compiler warnings treated as errors; the WebAssembly build; a Docker image smoke test; the drive
+  AddressSanitizer and UndefinedBehaviorSanitizer with both GCC and Clang, all with compiler
+  warnings treated as errors (a macOS build runs weekly); the WebAssembly build; a Docker image smoke test; the drive
   benchmark (which fails if Dijkstra and A\* ever disagree); and CodeQL static analysis. Only a
   green run on `main` publishes a deployable image (Section 4.18).
 * **Size.** 8,667 lines of C++ in the engine and server, 3,028 lines of C++ tests, 3,376 lines of
