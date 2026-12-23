@@ -470,6 +470,13 @@ ToolResult walk_tool(const ApiContext& ctx, const json& args, const AssistantReq
                {"surface_heat", full["surfaceHeat"]},
                {"water_stop", full["via"].is_null() ? json(nullptr) : json(full["via"]["name"])},
                {"steps", steps_for_model(full["preferred"]["steps"])}};
+  // Street lighting only matters after dark; in daylight the model mistook it for sunshine.
+  if (full["sun"].value("up", false)) {
+    for (const char* walk : {"summary", "shortest_walk"}) {
+      view[walk].erase("litPct");
+      view[walk].erase("unlitPct");
+    }
+  }
   return {view, full};
 }
 

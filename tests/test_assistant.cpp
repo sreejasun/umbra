@@ -301,6 +301,9 @@ TEST_F(TripToolsTest, ResolvesPlaceNamesOnTheServer) {
   EXPECT_EQ(walk.for_model["to"], "Home");
   EXPECT_EQ(walk.for_model["depart"], "Mon 2026-12-21 18:00");
   EXPECT_FALSE(walk.for_model["summary"].contains("computeMs")) << "no engine statistics for the model";
+  EXPECT_TRUE(walk.for_model["summary"].contains("litPct")) << "after dark, street lighting matters";
+  const ToolResult noon = run("plan_walk", {{"from", "me"}, {"to", "home"}, {"depart", "12:00"}});
+  EXPECT_FALSE(noon.for_model["summary"].contains("litPct")) << "in daylight it was mistaken for sunshine";
   EXPECT_TRUE(walk.for_map["found"]) << "the full route goes to the map";
 
   const ToolResult drive = run("plan_drive", {{"from", "me"}, {"to", "33.4010,-111.9380"}});

@@ -17,6 +17,8 @@ All notable changes to Umbra. Dates are in UTC.
   assistant) also matches place categories: "supermarket", "clothes", "shopping center".
 - `app_help` assistant tool: a guide to every screen, setting, SOS, offline maps and the algorithms, so
   questions about using the app are answered accurately. The chat strips Markdown bold and headings.
+  Walk results leave out street lighting in daylight (the model read it as sunshine).
+- README: Ask Umbra screenshot; the phone settings screenshot now shows Offline maps.
 - **HERE request limit:** live traffic makes at most `UMBRA_TRAFFIC_LIMIT` requests a month
   (default 4,000, under HERE's free 5,000), at most a day's share per day, counted in a file that
   survives restarts (`UMBRA_TRAFFIC_USAGE`); past it, drives use normal-traffic times.

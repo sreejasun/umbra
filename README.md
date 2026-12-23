@@ -21,14 +21,14 @@ question in plain English.
 
 | | |
 |---|---|
-| **A real maps app** | Full-screen map with a floating search bar (Google / Apple Maps style); every screen has its own URL, so Back works; a bottom sheet on phones and a side panel on desktop (Ask Umbra opens as a chat window in the right corner, beside the route); **2-3 route choices** to pick from; Profile & settings; light, dark or system theme. |
+| **A real maps app** | Full-screen map with a floating search bar (Google / Apple Maps style) that finds places by name or by kind (*supermarket*, *cafe*); every screen has its own URL, so Back works; a bottom sheet on phones and a side panel on desktop (Ask Umbra opens as a chat window in the right corner, beside the route); **2-3 route choices** to pick from; Profile & settings; light, dark or system theme. |
 | **Drive** | Fastest or shortest route with Dijkstra / A\*, one-way streets and speed limits; **live traffic** (HERE, optional key); **rain, fog and snow slowdowns** from FHWA road-weather research; **sun-glare avoidance**: steer away from roads heading into a low sun, with a setting for drivers whose visor doesn't shade their eyes. |
 | **Walk in shade** | Shadows from real buildings and trees for any date and time, traded off against distance (*"Adds 340 ft (+8%) to walk 25 more percentage points in the shade"*); **live weather** sets how much shade is worth and rates how pleasant the walk is. |
 | **Plan around the heat** | **Best time to leave** compares up to 16 departure times; **stop for water** routes via the drinking fountain that adds the least; **step-free** routes avoid stairs; after dark, routes prefer **lit streets**; **dog-safe** walks keep off pavement hot enough to burn paws (over 125 °F). |
 | **ASU buildings** | Search 194 buildings by name or code (*Hayden Library*, *COOR*, *MU*); routes end at the entrance that is quickest to reach. |
 | **Navigation** | Location shown as soon as the app opens; follow-me navigation with **spoken turns** and automatic re-routing. |
 | **Safety** | Opt-in **danger phrase** (speech recognition) or an **SOS** button starts a 10-second cancellable countdown, then texts your emergency contact your **current** location (a fresh GPS fix taken during the countdown) and offers a one-tap call to them or 911. |
-| **Ask Umbra** | The button at the bottom right. A chat assistant on Groq (optional key) that answers *"When is it coolest to walk to the MU today?"*, *"Is it too hot for my dog right now?"* or *"Where's the nearest water?"* by calling Umbra's own engine as tools (it never makes up a route), streams its answer as it writes, remembers the conversation for follow-ups (*"what about at 7?"*), knows the trip on screen and your saved places, and can operate the app: change route options, open a screen, save a place, offer navigation. Quick links work without a key. |
+| **Ask Umbra** | The button at the bottom right. A chat assistant on Groq (optional key) that answers *"When is it coolest to walk to the MU today?"*, *"Is it too hot for my dog right now?"*, *"Closest grocery store?"* or *"How do offline maps work?"* by calling Umbra's own engine and app guide as tools (it never makes up a route or a feature), and any other question from general knowledge. It streams its answer as it writes, remembers the conversation for follow-ups (*"what about at 7?"*), knows the trip on screen and your saved places, and can operate the app: change route options, open a screen, save a place, offer navigation. Quick links work without a key. |
 | **Offline maps** | Download Tempe (21 MB) in Settings, then plan drives and shaded walks with no connection: the server's C++ engine, compiled to WebAssembly, runs on the phone and gives byte-identical routes. |
 | **Accounts** | Saved places and recent trips; export or delete everything at any time. |
 | **Anywhere** | Installable on iPhone and Android (web-app manifest, offline app and maps), dark mode, shareable links, accessible search. |
@@ -40,7 +40,7 @@ question in plain English.
 | **Algorithms from scratch** | Dijkstra and A\* on a hand-written **indexed binary min-heap with decrease-key**, generalised to **multi-source / multi-target** search; **alternative routes** by the penalty method; **Kosaraju's SCC**; a **CSR graph**; **uniform-grid spatial indexes**; an **inverted-index** search engine with typo tolerance; **convex hulls**; a **2-D DDA** grid traversal: no graph or geometry libraries. |
 | **Physics** | NOAA solar position; exact prism shadow tests; a Meinel clear-sky model that turns forecast irradiance into *sun strength*; a surface energy balance for pavement temperature; NWS heat-index comfort bands; FHWA weather speed factors. |
 | **Real data** | 13,025 intersections and 23,627 road segments, a 63k-node pedestrian network, 15,685 buildings, 1,822 trees, 194 ASU buildings and 15 water fountains from OpenStreetMap; live Open-Meteo weather and HERE traffic. |
-| **Backend** | C++20 HTTP server (cpp-httplib) with SQLite + libsodium accounts, live data refreshed on background threads (a slow provider never delays a request), an LLM tool-calling loop, rate limiting and a strict Content-Security-Policy. |
+| **Backend** | C++20 HTTP server (cpp-httplib) with SQLite + libsodium accounts, live data refreshed on background threads (a slow provider never delays a request), a monthly request budget that keeps paid APIs inside their free allowance across restarts, a streamed LLM tool-calling loop, rate limiting and a strict Content-Security-Policy. |
 | **One engine, two targets** | The trip endpoints are a library without HTTP, built natively for the server and with Emscripten into a 507 KB WebAssembly module (197 KB gzipped) that runs in a Web Worker. In Chrome on a 2020 Intel laptop it loads Tempe in ≈ 1.5 s, then plans a drive in ≈ 2 ms and a 3 km shaded walk in ≈ 130 ms, as fast as the native server on the same machine. |
 | **Fast** | A drive search takes **≈ 0.6 ms** and a shade-aware walk ≈ 15–20 ms; one process serves ~2,150 routes/s (see [Capacity](docs/DEPLOYMENT.md#5-capacity)). |
 | **Verified** | 191 GoogleTest cases (property tests against Bellman-Ford, brute force and all-pairs search; alternative-route limits; traffic / rain / snow / fog / night / glare / hot-pavement scenarios; the offline engine; account security; the assistant against a fake model) and 17 JavaScript tests (navigation, emergency location, safety, departures, event streams). CI runs Release and **ASan + UBSan** builds with GCC and Clang on Linux, plus a macOS build, with **warnings as errors**, the WebAssembly build, a Docker smoke test and CodeQL. |
@@ -52,7 +52,7 @@ question in plain English.
 <p align="center">
   <img src="docs/images/mobile.jpg" alt="Phone: route choices in a bottom sheet with live weather" width="300">
   &nbsp;&nbsp;
-  <img src="docs/images/mobile-settings.jpg" alt="Phone: Profile and settings with emergency, theme, help and account" width="300">
+  <img src="docs/images/mobile-settings.jpg" alt="Phone: Profile and settings with emergency, theme, offline maps, help and developer mode" width="300">
 </p>
 
 | Screen | What it does |
@@ -61,7 +61,8 @@ question in plain English.
 | Place | Name and details of a search result or dropped pin: **Directions**, Start here, Save |
 | Directions | From / To, Drive / Walk, departure time, route options; 2-3 route cards (tap one, or tap a grey line on the map) |
 | Steps, Best time, Navigation | Turn-by-turn list; departure-time comparison; follow-me navigation with voice and a Stop button |
-| Profile & settings | Account and saved places, Emergency, theme (System / Light / Dark), Help, Developer mode, About, Download my data, Sign out, Delete account |
+| Profile & settings | Account and saved places, Emergency, theme (System / Light / Dark), Offline maps, Help, Developer mode, About, Download my data, Sign out, Delete account |
+| Help & Ask Umbra | Quick links to settings and a chat (a window in the top-right corner on desktop, beside the route; a sheet on phones), with New chat |
 
 The algorithm details (Dijkstra vs A\*, nodes explored, the search animation) are behind **Developer
 mode** in Settings, so the app stays clean while the engine stays easy to inspect.
@@ -131,7 +132,7 @@ admissible:
 
 | Input | Source | Effect |
 |---|---|---|
-| Traffic | HERE Traffic v7 flow for the whole map, every 15 min | Each road edge takes the current/free-flow speed ratio of the nearest reported stretch running the same way (within 15 m and 30°) |
+| Traffic | HERE Traffic v7 flow for the whole map, every 15 min (at most 4,000 requests a month by default, so it stays in HERE's free plan) | Each road edge takes the current/free-flow speed ratio of the nearest reported stretch running the same way (within 15 m and 30°) |
 | Weather | Open-Meteo | Freeways −7.5 % in rain, −11.5 % in heavy rain, −34.5 % in snow; streets −17.5 % when wet, −35 % in snow; −11 % in fog (midpoints of the FHWA ranges) |
 | Sun glare | NOAA sun position at the departure time | An edge is "into the sun" when the sun is up, below 20° (35° with *My sun visor doesn't shade my eyes*) and within 25° of the driving direction. With **Avoid driving into the sun**, such minutes cost 3× in the search, and the result says how much glare was avoided and at what cost. |
 
@@ -155,6 +156,8 @@ Google's speech service and Safari to Apple's (or recognises it on the device). 
 or text 911 automatically. **This is a convenience, not a replacement for calling 911 yourself.**
 
 ## Ask Umbra
+
+![Ask Umbra on desktop: asked for the shadiest dog-safe walk to Tempe Town Lake at 4 pm, it answers 1.6 mi, 30 min, 69 % in shade, no pavement over 125 °F, and the route is drawn beside the chat](docs/images/ask-umbra.jpg)
 
 The assistant runs on [Groq](https://groq.com) (`openai/gpt-oss-120b` by default) with eleven tools: five
 that compute (`search_places`, `plan_walk`, `plan_drive`, `get_weather` with pavement temperatures,
@@ -334,7 +337,7 @@ Every endpoint: [docs/API.md](docs/API.md).
 ├── data/                   Bundled Tempe extracts (ODbL)
 ├── docs/                   ARCHITECTURE, API, DEPLOYMENT, images
 ├── cmake/                  Dependencies, warnings, FindSodium
-├── .github/                CI (Linux + macOS, sanitizers, WebAssembly, Docker), CodeQL, Dependabot
+├── .github/                CI (GCC + Clang on Linux with sanitizers, macOS, WebAssembly, Docker), CodeQL, Dependabot
 └── Dockerfile              Production image (non-root, volume for accounts)
 ```
 
@@ -357,6 +360,9 @@ Every endpoint: [docs/API.md](docs/API.md).
   ALT landmarks, and several instances would need a shared database instead of SQLite.
 - Speech recognition and voice guidance are browser features: their unit-tested logic runs in
   Node, but listening and speaking need a real phone (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+- **Ask Umbra on Groq's free plan** is limited per minute: a few questions in quick succession get
+  *"The assistant is busy, try again in N seconds"*. General answers come from the model's own
+  knowledge and can be wrong; routes, places, weather and app help come from Umbra itself.
 - Glare uses the sun's position and the road's direction only: buildings, trees and hills that would
   block a low sun are not considered for drivers.
 
