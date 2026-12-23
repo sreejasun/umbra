@@ -16,14 +16,21 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: ${{ matrix.os }} · ${{ matrix.preset }}
+    name: ${{ matrix.os }} · ${{ matrix.compiler }} · ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # GitHub's hosted macOS runners are often unavailable ("job was not acquired"), so the
+    # macOS build is informative only; GCC and Clang, with sanitizers, are required on Linux.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        preset: [release, debug]   # debug = AddressSanitizer + UBSan
+        # debug = AddressSanitizer + UBSan
+        include:
+          - { os: ubuntu-latest, compiler: gcc, preset: release }
+          - { os: ubuntu-latest, compiler: gcc, preset: debug }
+          - { os: ubuntu-latest, compiler: clang, preset: debug }
+          - { os: macos-latest, compiler: clang, preset: release }
 
     steps:
       - uses: actions/checkout@v7
@@ -46,7 +53,11 @@ jobs:
       # dependencies; one retry absorbs a transient download error from github.com.
       - name: Configure
         run: |
-          configure() { cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON; }
+          compilers=""
+          if [ "$RUNNER_OS" = Linux ] && [ "${{ matrix.compiler }}" = clang ]; then
+            compilers="-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"
+          fi
+          configure() { cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON $compilers; }
           configure || { echo "::warning::Configure failed, retrying once (dependency download)"; sleep 20; configure; }
 
       - name: Build

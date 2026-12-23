@@ -73,6 +73,8 @@ All notable changes to Umbra. Dates are in UTC.
   `/api/assistant` now streams `text/event-stream`.
 - On desktop, Ask Umbra opens as a chat window in the top-right corner instead of the left panel,
   and the route is re-framed beside it; the round buttons and SOS move to its left.
+- CI: the Clang AddressSanitizer + UBSan build runs on Linux, and the macOS build is informative only,
+  because GitHub's hosted macOS runners were often unavailable and failed runs that never started.
 - CI: any compiler warning now fails the build; one retry for transient dependency downloads;
   superseded runs are cancelled; read-only permissions and job time limits; actions updated
   (checkout v7, setup-node v7, CodeQL v4) off the deprecated Node.js 20; Dependabot groups action
