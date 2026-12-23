@@ -67,6 +67,8 @@ All notable changes to Umbra. Dates are in UTC.
   installable web app (PWA), Dockerfile, CodeQL and Dependabot.
 
 ### Fixed
+- On iPhone, tapping a text box (search, sign-in, settings, Ask Umbra) no longer zooms the whole app
+  in: text boxes use a 16 px font, the size below which Safari zooms on focus.
 - Directions to a new place without a start no longer show the previous trip's routes, weather and
   departure time: leaving a trip empties the route panel and resets the time to "Leave now".
 - Docs claimed a shade-aware walk takes 15–20 ms; measured, it is about 40 ms median for a 1.7 km walk.

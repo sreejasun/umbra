@@ -9,7 +9,7 @@
 //     in their own cache when the user downloads them; served from it only when
 //     the network fails, and kept across app updates.
 
-const VERSION = "umbra-v11";
+const VERSION = "umbra-v12";
 const OFFLINE_CACHE = "umbra-offline"; // owned by js/offline.js
 const SHELL = [
   "./",

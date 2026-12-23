@@ -208,7 +208,7 @@ body:not([data-dev="true"]) .dev-only { display: none !important; }
   border-radius: var(--radius-sm);
   background: var(--surface-muted);
   color: var(--text);
-  font: 500 15px var(--font);
+  font: 500 16px var(--font); /* 16px or more, or Safari on iPhone zooms in on focus */
 }
 .search__input::placeholder { color: var(--text-subtle); font-weight: 400; }
 .search__input:focus { outline: none; border-color: var(--accent); background: var(--surface); }
@@ -529,7 +529,7 @@ input:focus-visible + .switch__track { outline: 2px solid var(--accent); outline
   border-radius: var(--radius-sm);
   background: var(--surface-muted);
   color: var(--text);
-  font: 500 15px var(--font);
+  font: 500 16px var(--font); /* see .search__input */
 }
 .input:focus { outline: none; border-color: var(--accent); background: var(--surface); }
 .time-head, .time-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
