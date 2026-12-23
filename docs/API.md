@@ -30,7 +30,7 @@ with one multi-source / multi-target search. `fromName` / `toName` (optional) la
 | `GET /api/search?q=&limit=8` | Places, campus buildings, streets and intersections. Buildings add `code`, `accessPoints` (entrances, or outline points) and `entrancesMapped` |
 | `GET /api/sun?time=` | Sun azimuth / elevation over the map |
 | `GET /api/shadows?bbox=s,w,n,e&time=` | Building footprints and shadow outlines in a viewport |
-| `GET /api/weather?time=` | Forecast at that time, `sunStrength` (0-1) and `comfort` (`pleasant`, `fair`, `caution`, `dangerous`) with a headline and advice |
+| `GET /api/weather?time=` | Forecast at that time, `sunStrength` (0-1), `comfort` (`pleasant`, `fair`, `caution`, `dangerous`) with a headline and advice, and `pavement` (`asphaltSunC`, `concreteSunC`, `shadedC`, `thresholdC`) |
 
 ## Drive: `GET /api/route`
 
@@ -130,13 +130,40 @@ cookie (`Secure` with `UMBRA_HTTPS=on`) valid for 30 days. **Every `POST` and `D
 
 ## Assistant: `POST /api/assistant`
 
-Enabled when the server has `XAI_API_KEY`. Requires sign-in when accounts are enabled.
+Enabled when the server has `GROQ_API_KEY`. Requires sign-in when accounts are enabled.
 
 ```json
-{ "question": "Shadiest walk from Coor Hall to the MU after 4pm?", "position": [33.4176, -111.9346] }
+{
+  "question": "What about at 7?",
+  "history": [{"role": "user", "content": "Dog-safe walk to Hayden Library at 6pm"},
+              {"role": "assistant", "content": "…"}],
+  "position": [33.4176, -111.9346],
+  "utcOffsetMinutes": -420,
+  "trip": {"mode": "walk", "from": [33.4176, -111.9346], "to": [33.4193, -111.9346],
+           "fromName": "", "toName": "Hayden Library", "depart": 1797901200},
+  "settings": {"shade": "balanced", "dog_safe": true, "step_free": false}
+}
 ```
 
-`position` (optional) lets the user say "from here". The response is
-`{"answer": "...", "route": <a /api/walk or /api/route response, or null>, "toolsUsed": ["plan_walk"]}`.
-The model can call five tools, all answered by Umbra's own engine: `search_places`, `plan_walk`,
-`plan_drive`, `get_weather` and `best_departure`.
+Only `question` (1-500 characters) is required. `history`: up to 12 earlier messages, roles `user` or
+`assistant`, up to 2,000 characters each. `position`, `trip` and saved places become names the model
+can use (`me`, `start`, `destination`, `Home`); their coordinates are not sent to the model.
+`utcOffsetMinutes` (-720..840) lets it read local times. `settings` booleans: `step_free`, `dog_safe`,
+`via_water`, `avoid_glare`, `low_visor`.
+
+Validation errors return JSON with the usual status codes. Otherwise the response is
+`text/event-stream`:
+
+| Event | Data |
+|---|---|
+| `tool` | `{"name": "plan_walk"}`: a tool is running |
+| `text` | `{"text": "…"}`: the next piece of the answer |
+| `done` | `{"answer", "route": <a /api/walk or /api/route response, or null>, "actions": [...], "toolsUsed": [...]}` |
+| `error` | `{"error": "…"}`: the provider failed (e.g. its rate limit) |
+
+`actions` are for the app to apply: `{"type": "open", "screen": "settings" \| "offline" \| "safety" \|
+"account" \| "options" \| "steps" \| "best_time" \| "about"}`, `{"type": "options", "mode", "shade",
+"step_free", "dog_safe", ...}` (only the settings to change), `{"type": "navigate"}` (offer to start
+navigation) and `{"type": "placesChanged"}`. Tools: `search_places`, `plan_walk`, `plan_drive`,
+`get_weather`, `best_departure`, `find_water`, `save_place`, `set_route_options`, `open_screen`,
+`start_navigation`.

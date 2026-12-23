@@ -9,7 +9,7 @@
 //     in their own cache when the user downloads them; served from it only when
 //     the network fails, and kept across app updates.
 
-const VERSION = "umbra-v6";
+const VERSION = "umbra-v9";
 const OFFLINE_CACHE = "umbra-offline"; // owned by js/offline.js
 const SHELL = [
   "./",
@@ -29,6 +29,7 @@ const SHELL = [
   "js/safety.js",
   "js/search-box.js",
   "js/sheet.js",
+  "js/sse.js",
   "js/time.js",
   "favicon.svg",
   "manifest.webmanifest",

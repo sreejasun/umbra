@@ -36,6 +36,15 @@ double parse_rate(const std::string& text) {
   throw std::invalid_argument("invalid rate limit: " + text);
 }
 
+int parse_limit(const std::string& text) {
+  try {
+    const int limit = std::stoi(text);
+    if (limit >= 0 && limit <= 1'000'000) return limit;
+  } catch (const std::exception&) {
+  }
+  throw std::invalid_argument("invalid traffic limit: " + text);
+}
+
 /// One setting: its flag (empty = environment only), environment variable, help text and parser.
 struct Option {
   const char* flag;
@@ -69,15 +78,26 @@ const std::vector<Option>& options() {
        [](Config& c, const std::string& v) { c.weather_url = v; }},
       {"--traffic-url", "UMBRA_TRAFFIC_URL", "HERE Traffic v7 flow endpoint",
        [](Config& c, const std::string& v) { c.traffic_url = v; }},
-      {"--model", "UMBRA_XAI_MODEL", "Grok model for the assistant [grok-4.7]",
-       [](Config& c, const std::string& v) { c.xai_model = v; }},
-      {"--xai-url", "UMBRA_XAI_URL", "xAI Responses API endpoint",
-       [](Config& c, const std::string& v) { c.xai_url = v; }},
+      {"--traffic-limit", "UMBRA_TRAFFIC_LIMIT", "HERE requests per month, 0 = none [4000]",
+       [](Config& c, const std::string& v) { c.traffic_limit = parse_limit(v); }},
+      {"--traffic-usage", "UMBRA_TRAFFIC_USAGE", "File counting HERE requests [var/here-usage.txt]",
+       [](Config& c, const std::string& v) { c.traffic_usage = v; }},
+      {"--model", "UMBRA_GROQ_MODEL", "Groq model for the assistant [openai/gpt-oss-120b]",
+       [](Config& c, const std::string& v) { c.groq_model = v; }},
+      {"--reasoning", "UMBRA_GROQ_REASONING", "Model reasoning effort low|medium|high|off [low]",
+       [](Config& c, const std::string& v) {
+         if (v != "low" && v != "medium" && v != "high" && v != "off") {
+           throw std::invalid_argument("--reasoning must be low, medium, high or off");
+         }
+         c.groq_reasoning = v == "off" ? "" : v;
+       }},
+      {"--groq-url", "UMBRA_GROQ_URL", "Chat Completions endpoint (OpenAI-compatible)",
+       [](Config& c, const std::string& v) { c.groq_url = v; }},
       {"--db", "UMBRA_DB", "SQLite file for accounts, or 'off' [var/umbra.db]",
        [](Config& c, const std::string& v) { c.database = v; }},
       // Secrets: environment / .env only.
       {"", "HERE_API_KEY", "Enables live traffic", [](Config& c, const std::string& v) { c.here_api_key = v; }},
-      {"", "XAI_API_KEY", "Enables the trip assistant", [](Config& c, const std::string& v) { c.xai_api_key = v; }},
+      {"", "GROQ_API_KEY", "Enables the trip assistant", [](Config& c, const std::string& v) { c.groq_api_key = v; }},
   };
   return kOptions;
 }
@@ -116,7 +136,7 @@ Config default_config() {
 void print_usage(const char* argv0) {
   std::cout << "Usage: " << argv0 << " [options]\n\nOptions (flag / environment variable):\n";
   for (const Option& o : options()) {
-    std::cout << "  " << std::left << std::setw(15) << (o.flag[0] ? o.flag : "") << std::setw(19) << o.env << o.help
+    std::cout << "  " << std::left << std::setw(17) << (o.flag[0] ? o.flag : "") << std::setw(22) << o.env << o.help
               << "\n";
   }
   std::cout << "  -h, --help\n\nSettings are also read from ./.env. API keys are accepted from the environment only.\n";

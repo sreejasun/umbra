@@ -34,9 +34,12 @@ struct Config {
   std::string weather_url = "https://api.open-meteo.com/v1/forecast";
   std::string here_api_key;  ///< HERE_API_KEY: enables live traffic
   std::string traffic_url = "https://data.traffic.hereapi.com/v7/flow";
-  std::string xai_api_key;   ///< XAI_API_KEY: enables the trip assistant
-  std::string xai_model = "grok-4.7";
-  std::string xai_url = "https://api.x.ai/v1/responses";
+  int traffic_limit = 4000;                           ///< HERE requests per month; 0 = never call HERE
+  std::string traffic_usage = "var/here-usage.txt";  ///< where the month's HERE request count is kept
+  std::string groq_api_key;  ///< GROQ_API_KEY: enables the trip assistant
+  std::string groq_model = "openai/gpt-oss-120b";
+  std::string groq_reasoning = "low";  ///< empty: the model does not reason
+  std::string groq_url = "https://api.groq.com/openai/v1/chat/completions";
 
   // Accounts
   std::string database = "var/umbra.db";  ///< SQLite file; "off" disables accounts

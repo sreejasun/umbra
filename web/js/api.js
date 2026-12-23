@@ -2,6 +2,7 @@
 // maps downloaded, trip requests fall back to the same engine on this device.
 
 import { deviceFirst, offlineRecord, requestOnDevice } from "./offline.js";
+import { SseParser } from "./sse.js";
 
 /** Endpoints the offline engine answers (server::kTripEndpoints). */
 const DEVICE_PATHS = new Set([
@@ -136,9 +137,46 @@ export const api = {
   addTrip: (trip) => request("POST", "/api/me/trips", { body: trip }),
   clearTrips: () => request("DELETE", "/api/me/trips"),
 
-  // Assistant
-  ask: (question, position) =>
-    request("POST", "/api/assistant", {
-      body: position ? { question, position: [position.lat, position.lng] } : { question },
-    }),
+  ask,
 };
+
+/**
+ * Ask the trip assistant. The answer streams back as server-sent events:
+ * `onTool(name)` when a tool starts, `onText(piece)` as the answer is written.
+ * Resolves with {answer, route, actions, toolsUsed}.
+ */
+async function ask(body, { onText = () => {}, onTool = () => {} } = {}) {
+  let response;
+  try {
+    response = await fetch("/api/assistant", {
+      method: "POST",
+      headers: {
+        Accept: "text/event-stream",
+        "Content-Type": "application/json",
+        "X-Umbra-Request": "1",
+      },
+      credentials: "same-origin",
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError("Could not reach the server. Check your connection.");
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(data.error || `Request failed (HTTP ${response.status})`);
+  }
+  const parser = new SseParser();
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    for (const { event, data } of parser.feed(value)) {
+      const payload = JSON.parse(data);
+      if (event === "text") onText(payload.text);
+      else if (event === "tool") onTool(payload.name);
+      else if (event === "error") throw new ApiError(payload.error);
+      else if (event === "done") return payload;
+    }
+  }
+  throw new ApiError("The answer was cut off. Try again.");
+}

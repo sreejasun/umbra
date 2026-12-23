@@ -11,7 +11,7 @@ web/ (Leaflet PWA: map, search, navigation, account, assistant)
    ▼
 src/server/  http_api ── security (rate limits, CSP, CSRF)      config (flags, env, .env)
    │            │
-   │            ├── trip_endpoints ── trip_queries ◀── assistant (Grok tool calls) ── http_client
+   │            ├── trip_endpoints ── trip_queries ◀── assistant (Groq tool calls) ── http_client
    │            │      umbra_query: parameters → JSON, no HTTP; also compiled to WebAssembly
    │            │      (src/offline, run by web/js/engine-worker.js for offline maps)
    │            └── UserStore (src/storage: SQLite + libsodium)
@@ -159,8 +159,8 @@ connector words (`and`, `at`, `&`) are removed. That makes "Mill & University", 
 "University Dr at Mill Ave" equivalent.
 
 **Index.** The distinct tokens form a sorted vocabulary, and each vocabulary word has a sorted posting
-list of entry ids. OSM `short_name`/`alt_name` values are indexed as hidden keywords, which is why "ASU"
-finds Arizona State University.
+list of entry ids. OSM `short_name`/`alt_name` values and each place's category are indexed as hidden keywords, which is
+why "ASU" finds Arizona State University and "supermarket" finds Safeway and Fry's.
 
 **Query.**
 1. Every query word finds the vocabulary range sharing its prefix, with `lower_bound` and a linear scan
@@ -255,8 +255,8 @@ order: `building:levels` × 3.3 m + 1 m; type defaults (carport or roof 3.5 m, h
 
 where `sun_exposure` is the fraction of 5 m samples in direct sun, and the penalty is 0, 1.5 or 5
 (Shortest, Balanced, Most shade). Exposure is memoised per request and computed lazily inside the
-search's cost callback, so only edges that Dijkstra/A* actually relax pay for shadow tests (about
-15–20 ms per walk in Tempe). Since cost ≥ length, `haversine × 1.0` remains an admissible A* heuristic.
+search's cost callback, so only edges that Dijkstra/A* actually relax pay for shadow tests (a median
+of about 40 ms for a 1.7 km balanced walk in Tempe; see [REPORT.md](REPORT.md#56-computational-performance)). Since cost ≥ length, `haversine × 1.0` remains an admissible A* heuristic.
 The response also returns the plain shortest walk and splits both routes into shaded and sunny runs
 for drawing.
 
@@ -369,8 +369,19 @@ heuristic (straight-line distance ÷ top speed) stays admissible.
 speed and free-flow speed. `match_traffic()` buckets the stretches' segments in a uniform grid
 (cells ≥ 40 m), and gives each road edge the speed ratio of the nearest segment within 15 m of its
 midpoint whose bearing is within 30° (so the two carriageways of a divided road get their own speeds),
-clamped to [0.05, 1]. The match runs once per refresh (every 15 min, about 2,900 requests a month for
+clamped to [0.05, 1]. The match runs once per refresh (every 15 min, at most 96 requests a day for
 the whole map), not per request. Without a key, or if the provider fails, routes use free flow.
+
+**Request limit.** HERE's free plan covers 5,000 traffic requests a month, so the server counts
+them: `RequestBudget` allows `UMBRA_TRAFFIC_LIMIT` a calendar month (UTC, default 4,000) and at most
+that over the month's days per day (130 in a 31-day month, above the 96 a 15-minute refresh needs),
+so a failing provider retried every 2 min or a restart loop can use one day's share, not the month.
+The counts are written to `UMBRA_TRAFFIC_USAGE` (`var/here-usage.txt`; temp file + rename) before
+each request, so a restart does not reset them; a request that cannot be recorded is not made, and
+an unreadable count file disables traffic. When the limit is reached the fetch fails without calling
+HERE, the cache backs off as for any outage, routes use free flow ("Times assume normal traffic")
+and the server logs one line; traffic resumes the next day or month. Count attempts, not successes:
+HERE may bill failed requests too. Several server instances sharing a key each have their own count.
 
 **Weather.** `drive_weather_slowdown()` applies the FHWA Road Weather Management Program's published
 free-flow speed reductions (midpoints): freeways −7.5 % in light rain (2–13 %), −11.5 % in heavy rain
@@ -406,19 +417,52 @@ foreign keys and `ON DELETE CASCADE`, WAL journaling and a schema version in `PR
 
 ## Trip assistant
 
-`TripAssistant` implements a tool-calling loop against xAI's Responses API (`POST /v1/responses`):
+`TripAssistant` implements a streamed tool-calling loop against an OpenAI-compatible Chat Completions
+API, Groq's by default (`openai/gpt-oss-120b`, reasoning effort `low`):
 
-1. Send the instructions, a context line (current time, timezone, the user's position if shared) and
-   the question, with the JSON Schemas of five tools.
-2. For every `function_call` in the reply, run the tool on Umbra's engine (`trip_queries`, the same
-   code as the HTTP API) and send `function_call_output` items back with `previous_response_id`.
-3. Stop at a text answer, or after 6 model calls.
+1. **Situation.** `describe_situation()` turns what the app sent into text for the model: the local
+   time and UTC offset, the trip on screen, the route settings, and a list of place *names* (`me`,
+   `start`, `destination`, the account's saved places). Their coordinates stay in the request on the
+   server: `resolve_place()` substitutes them when a tool is called, so the provider never receives the
+   user's location or saved addresses.
+2. **Messages.** System (instructions + situation), up to 12 earlier turns of the chat sent back by the
+   browser (Groq's API is stateless; roles are validated, so a client cannot inject a system message),
+   then the question, with the JSON Schemas of eleven tools.
+3. **Stream.** The reply arrives as server-sent events. `StreamReader` forwards text deltas as they
+   come and assembles tool calls from their pieces (by index: id and name first, arguments possibly
+   split). For each tool call it runs the tool on Umbra's engine (`trip_queries`, the same code as the
+   HTTP API) and appends a `tool` message; the whole conversation is sent again. It stops at a text
+   answer, or after 6 model calls.
+4. **Browser.** `/api/assistant` answers with `text/event-stream` (cpp-httplib's chunked content
+   provider): `tool` events (shown as *"Planning a walk…"*), `text` events, then `done` with the answer,
+   the last route and the app actions, or `error`. EventSource cannot POST, so `web/js/sse.js` parses
+   the stream from `fetch()`.
 
-The model only ever sees tool results: route summaries, weather and search hits, so its answers rest
-on real computations. Tool errors are returned to the model (for example, "No place matches …") so it
-can recover by searching first. The last planned route is passed to the UI and drawn on the map. Text
-is rendered with `textContent`. The API key stays on the server, questions are limited to 500
-characters, and each account may ask 20 questions an hour.
+Tools: `search_places` (by name or kind; with `near`, the 20 best matches sorted by straight-line
+distance, each with a `place` "lat,lng" the route tools accept, so the right one of two "Fry's" is
+planned), `plan_walk`, `plan_drive`, `get_weather` (with pavement temperatures),
+`best_departure`, `find_water` (nearest fountains), `app_help` (a guide to the screens, settings, safety,
+offline use and algorithms, kept in step with `web/index.html`: asked about the app without it, the model
+invented features), `save_place` (signed-in only), and three that return
+an action for the web app instead of computing: `set_route_options`, `open_screen`, `start_navigation`
+(shown as a button, since navigation should start from a tap). Departures are written as local times
+(`"18:00"`, `"6:30 pm"`, `"tomorrow 07:30"`) and converted by `parse_departure()` with the UTC offset
+the browser sent; tool results carry local clock times back, because models are unreliable at Unix-time
+arithmetic. For the same reason `in_us_units()` rewrites every tool result before the model sees it:
+fields named by a metric unit become text in US units (`distanceM: 2349.9` → `distance: "1.5 mi"`,
+`…S` → minutes, `…C` → °F, `windKmh` → mph, `precipitationMm` → inches). Asked to convert 2,350 m
+itself, the model answered "2.4 mi (≈ 2400 ft)"; with the converted value it quotes "1.5 mi".
+
+The model answers general questions from its own knowledge, but places it suggests must come from
+`search_places`, and routes, times and weather from the other tools. Replies are plain text (the chat
+inserts them with `textContent`, so Markdown would show as asterisks; `plainText()` in `format.js` also
+drops the bold markers and heading hashes models write anyway). The last round is sent with
+`tool_choice: "none"`, so a model that keeps searching still answers with what it found.
+The model only ever sees tool results for trips, so those answers rest on real computations. Tool errors are
+returned to the model (for example, "No place matches …") so it can recover by searching first. Text is
+rendered with `textContent`. A provider 429 becomes "busy, try again in N seconds" from its
+`Retry-After`. The API key stays on the server, questions are limited to 500 characters, and each
+account may ask 20 questions an hour.
 
 ## Web app
 
@@ -431,16 +475,20 @@ characters, and each account may ask 20 questions an hour.
   stops the navigator). Back and forward work because every screen is a URL; the trip itself stays in
   the query string, so a link to `#/directions` reproduces the route.
 * **The sheet** (`sheet.js`) is a bottom sheet on phones with three heights (peek, half, full), dragged
-  by its handle with pointer events; on desktop the same element is a floating left panel. It reports
-  how much of the map it covers, so routes are framed in the visible part and map controls move above it.
+  by its handle with pointer events; on desktop the same element is a floating left panel, except for
+  Ask Umbra, which opens as a chat window in the top-right corner (pure CSS on `body[data-view]`; the
+  round buttons, SOS included, and the zoom move to its left) so the route stays in view. It reports
+  how much of the map it covers, so routes are framed in the visible part and map controls move above it;
+  when the desktop panel switches sides, `MapView.refit()` frames the route again.
 * **Route choices** come from the API's `alternatives`; `map-view.js` draws the others in grey
   (clickable) and the selected one on top, by shade and sun for walks.
 * **Settings** hold the account, emergency settings, the theme (System follows the device; Light and
   Dark set `data-theme` on `<html>`, which the CSS tokens key off) and Developer mode, which reveals
   the algorithm switch, the search animation and the engine statistics. Device preferences live in
   `localStorage`.
-* **Help**: the Ask Umbra button opens quick links to common settings and, with an xAI key, the
-  assistant, whose instructions include a short guide to where everything is in the app.
+* **Help**: the Ask Umbra button opens quick links to common settings and, with a Groq key, the
+  assistant, whose instructions include a short guide to where everything is in the app and which can
+  open screens and change route options itself.
 
 ## Offline engine (WebAssembly)
 
@@ -561,7 +609,7 @@ while waiting for the model (up to 60 s per call), which is why it is rate-limit
 | Pavement heat | Surface classification from tags and way types, flag bits that leave the other flags intact, model values (172 °F asphalt, 154 °F concrete), shade and grass below 125 °F, heat memory |
 | Accounts | Sign-up validation, case-insensitive email, identical errors for unknown email and wrong password, forged and logged-out tokens, ownership of places, trip pruning, cascade on delete |
 | Offline engine | Built natively from the fixtures: info, drives, shade-aware walks, shadows and search; numbers and booleans as parameters; 400 / 404 / 422 / 503 like the server; files are optional except the road network |
-| Server | Token-bucket limiter with a fake clock, proxy-aware client IP, CSP contents, config flags; the assistant against a scripted fake model (tool round trip, unknown tools, max rounds, provider failure) |
+| Server | Token-bucket limiter with a fake clock, proxy-aware client IP, CSP contents, config flags; the assistant against a scripted fake model streaming in 7-byte pieces (tool round trip with split arguments, history, unknown tools, max rounds, network / mid-stream / 429 failures), departure parsing, the situation text (no coordinates), and its tools on fixtures (place names, water, app actions) |
 | Glare | Sunset drive takes the off-axis dog-leg only when avoiding glare; no detour at night; the low-visor threshold catches a 30° sun; the penalty never undercuts free-flow time |
 | Web (Node) | Navigation: distance to the next turn, re-route only after two off-route fixes, vague fixes ignored, arrival. Emergency location: a fresh fix is used, a recent one is the fallback, a stale one is refused. Safety: phrase normalisation, phone validation, iOS/Android `sms:` formats, the location message. Departures: best-option ordering |
 | Live data | Background-mode cache: `get()` returns immediately while a slow fetch runs, one fetch at a time, the value appears when it completes |

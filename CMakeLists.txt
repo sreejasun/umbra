@@ -111,6 +111,7 @@ add_library(umbra_server_lib
   src/server/config.cpp
   src/server/http_api.cpp
   src/server/http_client.cpp
+  src/server/request_budget.cpp
   src/server/security.cpp
 )
 target_include_directories(umbra_server_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

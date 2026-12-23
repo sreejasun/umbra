@@ -396,6 +396,7 @@
         <div class="page__head">
           <a href="#/" class="icon-btn" aria-label="Close assistant"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></a>
           <h2 class="page__title" id="assistant-title">Help &amp; Ask Umbra</h2>
+          <button type="button" class="btn" id="assistant-new" hidden>New chat</button>
         </div>
         <nav class="quick-links" aria-label="Quick links">
           <a class="chip" href="#/safety">Emergency settings</a>
@@ -404,7 +405,7 @@
           <a class="chip" href="#/options">Route options</a>
         </nav>
         <ol class="assistant__log" id="assistant-log" aria-live="polite">
-          <li class="assistant__msg assistant__msg--bot" id="assistant-intro">Ask me where to find a setting, or to plan a trip: “Shadiest walk from Coor Hall to the MU after 4pm?”</li>
+          <li class="assistant__msg assistant__msg--bot" id="assistant-intro">Ask me to plan a trip or change a setting: “Shadiest walk from Coor Hall to the MU after 4pm?”, “Is it too hot for my dog right now?”, “Where’s the nearest water?”, “Save this as Home”. Follow-up questions remember the chat.</li>
         </ol>
         <form class="assistant__form" id="assistant-form" hidden>
           <input class="input" id="assistant-input" maxlength="500" autocomplete="off" placeholder="Ask about a trip…" aria-label="Your question">

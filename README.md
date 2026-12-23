@@ -1,13 +1,14 @@
 # Umbra
 
-### Fastest drives. Shadiest walks.
+### Shadiest walks. Fastest drives.
 
 *Umbra* (Latin for "shadow") is a C++20 routing engine and web app for Tempe, Arizona, built on real
-OpenStreetMap data: drives that account for live traffic, rain and sun glare, and walks that keep you
-out of the desert sun, using live weather, 15,000+ building shadows and directions to the entrances of
-ASU's buildings. It installs on a phone, speaks turn-by-turn directions, plans trips **with no
-connection** by running the same C++ engine on the phone as WebAssembly, and can plan a trip from a
-question in plain English.
+OpenStreetMap data. Its main purpose is **walking in the desert heat**: it plans walks that stay in the
+shadows of 15,000+ real buildings and trees for the time you leave, keep you (and your dog) off pavement
+hot enough to burn, prefer lit streets after dark, and tell you the best time to go. It also plans
+drives around live traffic, bad weather and a low sun in your eyes. It installs on a phone, speaks
+turn-by-turn directions, works **with no connection** by running the same C++ engine on the phone as
+WebAssembly, and answers questions in plain English.
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![CodeQL](../../actions/workflows/codeql.yml/badge.svg)](../../actions/workflows/codeql.yml)
@@ -15,174 +16,76 @@ question in plain English.
 ![CMake](https://img.shields.io/badge/build-CMake-064F8C?logo=cmake)
 ![Data](https://img.shields.io/badge/data-OpenStreetMap-7EBC6F?logo=openstreetmap)
 
-![Umbra: three driving routes from ASU to Tempe Marketplace; the selected one in blue, the alternatives in grey](docs/images/screenshot-light.jpg)
+![A shade-aware walk from Lattie F. Coor Hall to the Biodesign Institute at 6 PM on a 113 °F evening: purple stretches are in building and tree shadow, orange ones in sun; the balanced route is 61 % shaded against 39 % for the shortest](docs/images/walk-evening.jpg)
+
+*6:00 PM, 1 August 2026, 113 °F: from Coor Hall to the Biodesign Institute the balanced route is
+**61 %** in shade with **12 %** on pavement over 125 °F, against 39 % and 32 % for the shortest walk,
+for the same 0.5 mi. Evening shadows are drawn in purple.*
+
+> **Full documentation:** the [technical report](docs/REPORT.md) describes every feature, the models
+> and algorithms behind them, a measured evaluation and a step-by-step user guide.
 
 ## Features
 
 | | |
 |---|---|
-| **A real maps app** | Full-screen map with a floating search bar (Google / Apple Maps style); every screen has its own URL, so Back works; a bottom sheet on phones and a side panel on desktop; **2-3 route choices** to pick from; Profile & settings; light, dark or system theme. |
-| **Drive** | Fastest or shortest route with Dijkstra / A\*, one-way streets and speed limits; **live traffic** (HERE, optional key); **rain, fog and snow slowdowns** from FHWA road-weather research; **sun-glare avoidance**: steer away from roads heading into a low sun, with a setting for drivers whose visor doesn't shade their eyes. |
-| **Walk in shade** | Shadows from real buildings and trees for any date and time, traded off against distance (*"Adds 340 ft (+8%) to walk 25 more percentage points in the shade"*); **live weather** sets how much shade is worth and rates how pleasant the walk is. |
-| **Plan around the heat** | **Best time to leave** compares up to 16 departure times; **stop for water** routes via the drinking fountain that adds the least; **step-free** routes avoid stairs; after dark, routes prefer **lit streets**; **dog-safe** walks keep off pavement hot enough to burn paws (over 125 °F). |
-| **ASU buildings** | Search 194 buildings by name or code (*Hayden Library*, *COOR*, *MU*); routes end at the entrance that is quickest to reach. |
-| **Navigation** | Location shown as soon as the app opens; follow-me navigation with **spoken turns** and automatic re-routing. |
-| **Safety** | Opt-in **danger phrase** (speech recognition) or an **SOS** button starts a 10-second cancellable countdown, then texts your emergency contact your **current** location (a fresh GPS fix taken during the countdown) and offers a one-tap call to them or 911. |
-| **Ask Umbra** | The button at the bottom right. A Grok-powered assistant (optional key) that answers *"When is it coolest to walk to the MU today?"* by calling Umbra's own engine as tools (it never makes up a route), and *"Where do I set my emergency contact?"*. Quick links work without a key. |
-| **Offline maps** | Download Tempe (21 MB) in Settings, then plan drives and shaded walks with no connection: the server's C++ engine, compiled to WebAssembly, runs on the phone and gives byte-identical routes. |
-| **Accounts** | Saved places and recent trips; export or delete everything at any time. |
-| **Anywhere** | Installable on iPhone and Android (web-app manifest, offline app and maps), dark mode, shareable links, accessible search. |
+| **Walk in shade** | Exact shadows from real buildings and trees for any date and time, traded against distance with three preferences (*Shortest*, *Balanced shade*, *Most shade*). Live weather sets how much shade is worth and rates the walk *pleasant* to *dangerous*. |
+| **Dog-safe pavement** | Every walk reports the share on pavement over 125 °F, hot enough to burn skin and paws, and the hottest surface; **Dog-safe** steers around it. |
+| **Plan around the heat** | **Best time to leave** compares up to 16 departures; **stop for water** routes via the fountain that adds the least; **step-free** avoids stairs; after dark, walks prefer **lit streets**. |
+| **ASU buildings** | 194 buildings by name or code (*Hayden Library*, *COOR*, *MU*); routes end at the entrance that is quickest to reach. |
+| **Navigation** | Follow-me navigation with **spoken turns** and automatic re-routing. |
+| **Safety** | A spoken **danger phrase** or the **SOS** button starts a 10-second cancellable countdown, then texts your emergency contact your current location and offers a one-tap call. |
+| **Drive** | Fastest or shortest routes with **live traffic** (HERE), **rain, fog and snow slowdowns** (FHWA) and **sun-glare avoidance**; 2–3 route choices. |
+| **Offline maps** | Download Tempe (21 MB), then plan walks and drives with no connection on the same engine, compiled to WebAssembly. |
+| **Ask Umbra** | A chat assistant (Groq) that plans trips by calling Umbra's own engine (*"Is it too hot for my dog right now?"*), explains the app, can change settings, and answers general questions. |
+| **Accounts** | Optional: saved places and recent trips, with export and deletion. Light, dark or system theme. |
 
-## Under the hood
+<p align="center">
+  <img src="docs/images/dog-off.jpg" alt="Without the dog-safe option, 19 % of the balanced walk is on pavement over 125 °F" width="49%">
+  <img src="docs/images/dog-safe.jpg" alt="With Dog-safe, the same walk has 3 % on pavement over 125 °F" width="49%">
+</p>
+
+*Dog-safe at 6 PM: Memorial Union → Biodesign Institute, 19 % → 3 % of the walk on pavement over 125 °F.*
+
+<p align="center">
+  <img src="docs/images/mobile.jpg" alt="Phone: the evening walk with three shade choices in a bottom sheet" width="260">
+  &nbsp;
+  <img src="docs/images/navigation.jpg" alt="Phone: spoken turn-by-turn navigation" width="260">
+  &nbsp;
+  <img src="docs/images/sos-countdown.jpg" alt="Phone: the SOS countdown before alerting the emergency contact" width="260">
+</p>
+
+![A walk at 9 PM in the dark theme that keeps to lit streets](docs/images/walk-night.jpg)
+
+## Results
+
+Measured on 300 random walks across ASU and downtown Tempe with the real weather of 1 August 2026
+(details and more tables in the [report](docs/REPORT.md#5-evaluation)):
 
 | | |
 |---|---|
-| **Algorithms from scratch** | Dijkstra and A\* on a hand-written **indexed binary min-heap with decrease-key**, generalised to **multi-source / multi-target** search; **alternative routes** by the penalty method; **Kosaraju's SCC**; a **CSR graph**; **uniform-grid spatial indexes**; an **inverted-index** search engine with typo tolerance; **convex hulls**; a **2-D DDA** grid traversal: no graph or geometry libraries. |
-| **Physics** | NOAA solar position; exact prism shadow tests; a Meinel clear-sky model that turns forecast irradiance into *sun strength*; a surface energy balance for pavement temperature; NWS heat-index comfort bands; FHWA weather speed factors. |
-| **Real data** | 13,025 intersections and 23,627 road segments, a 63k-node pedestrian network, 15,685 buildings, 1,822 trees, 194 ASU buildings and 15 water fountains from OpenStreetMap; live Open-Meteo weather and HERE traffic. |
-| **Backend** | C++20 HTTP server (cpp-httplib) with SQLite + libsodium accounts, live data refreshed on background threads (a slow provider never delays a request), an LLM tool-calling loop, rate limiting and a strict Content-Security-Policy. |
-| **One engine, two targets** | The trip endpoints are a library without HTTP, built natively for the server and with Emscripten into a 507 KB WebAssembly module (197 KB gzipped) that runs in a Web Worker. In Chrome on a 2020 Intel laptop it loads Tempe in ≈ 1.5 s, then plans a drive in ≈ 2 ms and a 3 km shaded walk in ≈ 130 ms, as fast as the native server on the same machine. |
-| **Fast** | A drive search takes **≈ 0.6 ms** and a shade-aware walk ≈ 15–20 ms; one process serves ~2,150 routes/s (see [Capacity](docs/DEPLOYMENT.md#5-capacity)). |
-| **Verified** | 175 GoogleTest cases (property tests against Bellman-Ford, brute force and all-pairs search; alternative-route limits; traffic / rain / snow / fog / night / glare / hot-pavement scenarios; the offline engine; account security; the assistant against a fake model) and 14 JavaScript tests (navigation, emergency location, safety, departures). CI runs Release and **ASan + UBSan** builds on Linux (GCC) and macOS (Clang) with **warnings as errors**, the WebAssembly build, a Docker smoke test and CodeQL. |
+| Shade at 6 PM, balanced vs shortest walk | **20.8 % → 36.1 %** of the walk, median **+1.9 %** distance |
+| Metres walked in direct sun at 6 PM | **−18.2 %** |
+| Metres on pavement over 125 °F with Dog-safe | **−59 %** |
+| Share on lit streets at 9 PM | **34.4 % → 62.9 %** |
+| Drive search (A\*, 500 random trips) | **0.57 ms** average, 41 % fewer nodes than Dijkstra |
+| Shade-aware walk (exact shadows) | ≈ 40 ms median; one process serves ~320 walks/s or ~2,150 drives/s |
+| Tests | 191 GoogleTest + 17 JavaScript tests, under ASan + UBSan, in CI with GCC and Clang |
 
-<p align="center"><img src="docs/images/search.jpg" alt="Typing 'hayden' in the search bar suggests Hayden Library and other places, buildings and streets" width="760"></p>
+## Under the hood
 
-## The app
-
-<p align="center">
-  <img src="docs/images/mobile.jpg" alt="Phone: route choices in a bottom sheet with live weather" width="300">
-  &nbsp;&nbsp;
-  <img src="docs/images/mobile-settings.jpg" alt="Phone: Profile and settings with emergency, theme, help and account" width="300">
-</p>
-
-| Screen | What it does |
-|---|---|
-| Map | Search bar with the logo and your profile; locate, SOS and Ask Umbra buttons; nothing else |
-| Place | Name and details of a search result or dropped pin: **Directions**, Start here, Save |
-| Directions | From / To, Drive / Walk, departure time, route options; 2-3 route cards (tap one, or tap a grey line on the map) |
-| Steps, Best time, Navigation | Turn-by-turn list; departure-time comparison; follow-me navigation with voice and a Stop button |
-| Profile & settings | Account and saved places, Emergency, theme (System / Light / Dark), Help, Developer mode, About, Download my data, Sign out, Delete account |
-
-The algorithm details (Dijkstra vs A\*, nodes explored, the search animation) are behind **Developer
-mode** in Settings, so the app stays clean while the engine stays easy to inspect.
-
-## Walk in shade
-
-![Shade-aware walk across ASU at 3 PM in July: indigo stretches are in building shadow, orange ones in sun; the other choices are grey](docs/images/walk-shade.jpg)
-
-At 3:00 PM on July 15 the sun is 56° up in the west, so buildings cast shadows to the east. Walking from
-the Memorial Union area to Mill Ave & 5th St, the shortest route (grey) is **23 %** shaded; the balanced
-shade-aware route uses the east sides of north–south streets and is **48 %** shaded for **+9 %**
-distance, and *Most shade* reaches 51 %.
-
-| Preference | Cost of a metre in direct sun (clear sky) |
-|---|---|
-| Shortest | 1 m (sun ignored) |
-| Balanced | 2.5 m |
-| Most shade | 6 m |
-
-**Live weather.** The server fetches a 7-day hourly forecast for the map's centre from Open-Meteo (no
-key) every 10 minutes. *Sun strength* = forecast direct normal irradiance ÷ clear-sky irradiance
-(Meinel model), from 0 to 1, multiplies the sun penalty: under thin cloud the route accepts less detour
-for shade, and under overcast skies (no shadows) it takes the shortest walk. The "feels like"
-temperature, rain, wind and UV give a rating: **pleasant**, **fair** (from 80 °F), **caution** (from
-90 °F, rain, cold, wind) or **dangerous** (from 103 °F, thunderstorms), following the National Weather
-Service heat-index bands.
-
-**After dark** shade no longer matters, so a metre on an unlit way costs 3 m and on a way with unknown
-lighting 1.25 m. **Step-free** walks treat stairs (and `wheelchair=no` ways) as impassable. **Stop for
-water** picks the fountain *s* minimising cost(start, *s*) + cost(*s*, end) with two multi-source
-Dijkstra runs, instead of one route per fountain.
-
-**Hot pavement.** Each walkway knows its surface from OSM (`surface=*` on 56 % of Tempe's walkways,
-otherwise sidewalks are concrete and streets and crosswalks asphalt). From the forecast air temperature
-and sunshine (global irradiance, with the last two hours counted in part because pavement stays hot
-after sunset), Umbra estimates every surface's temperature in sun and in shade: on a 109 °F afternoon,
-asphalt in the sun reaches about 172 °F and concrete 154 °F, while shaded pavement and grass stay below
-125 °F, the point at which skin and dogs' paws burn in about a minute. Every walk reports the share on
-pavement over 125 °F and the hottest surface; **Dog-safe** makes each hot metre cost 5 m.
-
-<p align="center"><img src="docs/images/walk-shadows-dark.jpg" alt="The same walk in the dark theme" width="760"></p>
-
-## Directions to ASU buildings
-
-![Walk from your location at the Memorial Union to Hayden Library in the evening: it ends at the library's mapped entrance and prefers lit streets](docs/images/walk-building.jpg)
-
-Each building knows its mapped entrances or, where none are mapped, 12 points around its footprint.
-All of them become targets of **one** multi-target search, so the route ends at the door that is
-quickest to reach (and leaves by the best exit when a building is the start). The A\* heuristic becomes
-the distance to the *nearest* target, which keeps it admissible and consistent. The data comes from
-OpenStreetMap; ASU's own campus map has no open data license, so it is not copied here.
-
-## Route choices
-
-Like Google Maps, Umbra offers 2-3 routes. **Drives** use the *penalty method*: after each search the
-roads of the route found cost 1.4× more, so the next search prefers other roads; a candidate is kept
-if it costs at most 35 % more than the best and shares at most 75 % of its length with the routes
-already kept. Each is labelled by what makes it different (*Shorter*, *Fewer turns*, *Less sun glare*)
-or by its main road (*via South Smith Road*). **Walks** offer one route per shade preference
-(*Shortest*, *Balanced shade*, *Most shade*) when they take different paths.
-
-## Driving conditions
-
-Drive times combine three inputs for the chosen departure time (live traffic only applies within 15
-minutes of now). Each can only make an edge more expensive, so the free-flow A\* heuristic stays
-admissible:
-
-| Input | Source | Effect |
-|---|---|---|
-| Traffic | HERE Traffic v7 flow for the whole map, every 15 min | Each road edge takes the current/free-flow speed ratio of the nearest reported stretch running the same way (within 15 m and 30°) |
-| Weather | Open-Meteo | Freeways −7.5 % in rain, −11.5 % in heavy rain, −34.5 % in snow; streets −17.5 % when wet, −35 % in snow; −11 % in fog (midpoints of the FHWA ranges) |
-| Sun glare | NOAA sun position at the departure time | An edge is "into the sun" when the sun is up, below 20° (35° with *My sun visor doesn't shade my eyes*) and within 25° of the driving direction. With **Avoid driving into the sun**, such minutes cost 3× in the search, and the result says how much glare was avoided and at what cost. |
-
-Glare is about geometry: on Tempe's east–west grid the setting sun is within 25° of westbound roads
-around the equinoxes (in late March a westbound evening drive across Tempe faces it for over 3
-minutes), while in November it sets in the south-west, off-axis. When the destination itself lies
-toward the sun, some glare cannot be avoided, and the app says so.
-
-## Safety
-
-Turn on **Listen for my danger phrase**, choose a phrase of two or more words, and add an emergency
-contact (or tick *Call 911*). While Umbra is open, it listens with the browser's speech recognition.
-Saying the phrase, or pressing **SOS** on the map, starts a full-screen 10-second countdown with a large
-**Cancel**. When it ends, Umbra opens your Messages app with a text to your contact containing your
-location and a map link, so your location goes out whether or not anyone answers, and shows a
-one-tap **Call** button for your contact or 911.
-
-Limits set by iOS and Android: a web page cannot send a text or start a call without your tap, and it
-can only listen while it is open on screen. Settings stay on your device. Chrome sends audio to
-Google's speech service and Safari to Apple's (or recognises it on the device). No service may call
-or text 911 automatically. **This is a convenience, not a replacement for calling 911 yourself.**
-
-## Ask Umbra
-
-The assistant sends the question to xAI's Grok with five tools: `search_places`, `plan_walk`,
-`plan_drive`, `get_weather` and `best_departure`. Grok decides which to call; the C++ server runs them
-on its own engine and returns the results; Grok writes the answer, and the route appears on the map.
-At most 6 model calls per question, 20 questions per hour per account, and the API key never leaves
-the server.
-
-## Benchmark
-
-![Dijkstra and A* side by side on the same trip: Dijkstra explores outward in every direction (11,741 nodes) while A* heads for the destination (2,511 nodes, 79% fewer); both end with a 4.94 km shortest route](docs/images/dijkstra-vs-astar.gif)
-
-The same trip (ASU → Tempe Marketplace, shortest route) searched by both algorithms, recorded from
-the app's search animation with both sides revealing nodes at the same rate. Dijkstra grows a circle
-of settled nodes around the start; A\* is pulled toward the destination by its straight-line
-heuristic and stops after exploring 79 % fewer nodes. Both return a route of the same length.
-
-500 random origin/destination pairs on the Tempe network (Apple clang 21, `-O3`, single thread):
-
-| Metric | Algorithm | Avg nodes settled | Avg time | p50 | p95 |
-|---|---|---:|---:|---:|---:|
-| Fastest (time) | Dijkstra | 6,592 | 0.60 ms | 0.58 ms | 1.20 ms |
-| Fastest (time) | **A\*** | **3,865** (−41%) | 0.57 ms | 0.45 ms | 1.50 ms |
-| Shortest (distance) | Dijkstra | 6,665 | 0.62 ms | 0.54 ms | 1.08 ms |
-| Shortest (distance) | **A\*** | **1,922** (−71%) | 0.30 ms | 0.19 ms | 0.88 ms |
-
-Both algorithms returned identical optimal costs on every query. A\* helps less for *time* because its
-heuristic divides straight-line distance by the network's top speed (~105 km/h) to stay admissible.
-Reproduce with `./build/release/umbra_bench data/tempe.osm.json 500`.
+- **Algorithms from scratch:** Dijkstra and A\* on a hand-written indexed binary min-heap, generalised
+  to multi-source / multi-target search; penalty-method alternatives; Kosaraju's SCC; a CSR graph;
+  uniform-grid spatial indexes; an inverted-index search engine with typo tolerance; an Amanatides–Woo
+  grid traversal for shadow rays. No graph or geometry libraries.
+- **Physics:** NOAA solar position, exact prism shadow tests, a Meinel clear-sky model for sun
+  strength, a surface energy balance for pavement temperature, NWS heat-index comfort, FHWA weather
+  speed factors.
+- **Backend:** C++20 HTTP server with SQLite + libsodium accounts, live data refreshed on background
+  threads, a monthly request budget that keeps paid APIs in their free plans, a streamed LLM
+  tool-calling loop, rate limiting and a strict Content-Security-Policy.
+- **One engine, two targets:** the trip endpoints build natively for the server and with Emscripten
+  into a 507 KB WebAssembly module that gives byte-identical routes on the phone.
 
 ## Quick start
 
@@ -199,106 +102,28 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 ```
 
 Other dependencies (nlohmann/json, cpp-httplib, GoogleTest) are fetched at pinned versions.
-`--preset debug` builds with AddressSanitizer + UBSan. For offline maps, build the WebAssembly engine
-once with `scripts/build_wasm.sh` (uses Emscripten, or its Docker image if Docker is installed); the
-Docker image includes it. With Node ≥ 20 installed, `ctest` also runs
-the web unit tests (or run `npm test`). Windows is not supported yet.
+`--preset debug` builds with AddressSanitizer + UBSan. `scripts/build_wasm.sh` builds the offline
+engine. With Node ≥ 20 installed, `ctest` also runs the web tests (or `npm test`). To reproduce the
+evaluation: `./build/release/umbra_bench data/tempe.osm.json 500` and `python3 tools/evaluate_walks.py`.
 
 ### API keys
 
-**None are required.** Map data is bundled, map tiles and weather need no key, and accounts use a
-local SQLite file. Two optional features need your own key in `.env` (git-ignored; see
-[.env.example](.env.example)):
+**None are required.** Map data is bundled, and map tiles and weather need no key. Two optional
+features need your own key in `.env` (git-ignored; see [.env.example](.env.example)):
 
 | Variable | Enables | Where to get it |
 |---|---|---|
-| `HERE_API_KEY` | Live traffic | [HERE platform](https://platform.here.com) → REST API key (check the free allowance on your plan) |
-| `XAI_API_KEY` | Ask Umbra assistant | [xAI console](https://console.x.ai) (billed per token; `grok-4.7` is $2 / $6 per million input / output tokens) |
+| `HERE_API_KEY` | Live traffic | [HERE platform](https://platform.here.com) → REST API key. Umbra makes at most `UMBRA_TRAFFIC_LIMIT` requests a month (default 4,000, under the free 5,000) |
+| `GROQ_API_KEY` | Ask Umbra | [Groq console](https://console.groq.com/keys) (free tier with per-minute limits) |
 
-Without them the server simply hides those features. Google Maps is not needed: its terms restrict
-using its data with non-Google maps, and OpenStreetMap already provides everything Umbra routes on.
+Without them the server hides those features.
 
-### Phone and hosting
+### Phone, hosting and other cities
 
 Run it on a phone through an HTTPS tunnel and **Add to Home Screen** (iPhone) or **Install app**
-(Android): no Xcode or Android Studio needed. To host it, the `Dockerfile` runs on any HTTPS container
-platform. Step by step: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-### Use another city
-
-```bash
-scripts/fetch_all.sh "37.765,-122.430,37.800,-122.385" sf   # bbox ≈ 5 km × 5 km; writes data/sf.*.json
-./build/release/umbra_server --data data/sf.osm.json --places data/sf.places.json \
-    --campus data/sf.campus.json --water data/sf.water.json \
-    --walk data/sf.walk.osm.json --shade data/sf.shade.json \
-    --region "San Francisco, CA" --timezone America/Los_Angeles
-```
-
-## Data
-
-Everything is real, public data; nothing is synthetic. Test fixtures in `tests/data` are small
-hand-written inputs, never shown to users.
-
-| Data | Source | License | Refresh |
-|---|---|---|---|
-| Roads, footways, buildings, trees, places, ASU buildings, fountains | OpenStreetMap via the Overpass API | ODbL | `scripts/fetch_all.sh`, committed in `data/` |
-| Weather forecast | [Open-Meteo](https://open-meteo.com/) | CC BY 4.0 | live, every 10 min |
-| Traffic flow | [HERE Traffic API v7](https://docs.here.com/traffic-api/docs/send-request-readme) | HERE terms | live, every 15 min (with a key) |
-| Map tiles | OpenStreetMap | ODbL | live |
-
-**ETL.** *Extract:* the `scripts/fetch_*.sh` Overpass queries (retried across mirrors). *Transform
-and load:* at start-up the C++ loaders validate the JSON, filter tags, compute lengths and speeds,
-prune to the largest strongly connected component, estimate building heights, match buildings to
-campuses and entrances, and build the CSR graph and indexes (about 1 s). Live feeds are parsed,
-validated and, for traffic, map-matched onto the graph on each refresh.
-
-**User data.** Only for people who create an account: email, an Argon2id password hash, saved places
-and the last 50 trips, in SQLite. Nothing about anonymous users is stored; logs omit query strings.
-
-## How it works
-
-```mermaid
-flowchart LR
-    OSM[(OpenStreetMap<br/>Overpass JSON)] --> Loader[OSM loaders]
-    Loader --> Graph[CSR road graph<br/>SCC-pruned]
-    Loader --> WalkG[Pedestrian graph<br/>stairs · lighting]
-    Loader --> Shade[Shade map<br/>buildings + trees]
-    Loader --> Text[Search index<br/>places · buildings]
-    Graph --> Drive[Drive queries<br/>Dijkstra / A*]
-    WalkG --> Walk[Walk planner<br/>sun · light · stops]
-    Shade --> Walk
-    Meteo[(Open-Meteo)] --> Cache[Cached live feeds<br/>refresh · back-off]
-    HERE[(HERE traffic)] --> Cache
-    Cache --> Drive
-    Cache --> Walk
-    Drive --> API[HTTP API<br/>rate limits · CSP]
-    Walk --> API
-    Text --> API
-    DB[(SQLite<br/>accounts)] --> API
-    API --> Agent[Trip assistant<br/>Grok tool calls]
-    Agent --> Drive
-    Agent --> Walk
-    API --> UI[Web app / PWA<br/>Leaflet]
-```
-
-| Component | Technique | Complexity |
-|---|---|---|
-| Road graph | Compressed Sparse Row (built with counting sort) | build O(V + E), memory O(V + E) |
-| Priority queue | Indexed binary min-heap with **decrease-key** (position table) | push / pop / decrease-key O(log V) |
-| Shortest path | Dijkstra; A\* with admissible, consistent great-circle heuristic | O((V + E) log V) |
-| Building entrances | Multi-source / multi-target search (virtual super-source; heuristic = distance to nearest target) | one search instead of \|S\| × \|T\| |
-| Route choices | Penalty method with a stretch limit and an overlap limit | up to 7 searches |
-| Water stop | Two multi-source Dijkstra runs, then argmin over stops of d(start, s) + d(s, end) | 2 searches instead of one per stop |
-| Connectivity | Kosaraju's SCC, iterative DFS | O(V + E) |
-| Nearest node | Uniform grid with ring search | O(k) for k nodes in visited cells |
-| Text search | Inverted index over a sorted vocabulary; prefix via binary search; Levenshtein ≤ 1 fallback | O(q log W + matches) |
-| Shadows | Prism shadow test, uniform grid + Amanatides–Woo DDA traversal | O(cells on ray + candidates) per point |
-| Traffic matching | Provider segments bucketed in a uniform grid; nearest same-direction segment per edge | O(E · segments per cell) per refresh |
-| Live feeds | `CachedResource<T>`: background refresh thread, failure back-off, max age, shared immutable snapshots | O(1) per request, never waits for the provider |
-| Rate limiting | Token bucket per client, bounded memory | O(1) per request |
-
-Design notes, the security model and the testing strategy: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-Every endpoint: [docs/API.md](docs/API.md).
+(Android). The `Dockerfile` runs on any HTTPS container platform; see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `scripts/fetch_all.sh` downloads the same data for any other
+city's bounding box ([report §6.1](docs/REPORT.md#61-installation)).
 
 ## Project structure
 
@@ -311,40 +136,25 @@ Every endpoint: [docs/API.md](docs/API.md).
 │   ├── storage/            UserStore: SQLite + libsodium accounts
 │   ├── server/             HTTP API, trip endpoints and queries, assistant, security, config, main
 │   └── offline/            OfflineEngine and its WebAssembly entry points
-├── web/                    Web app: HTML, CSS, ES modules (screens, sheet, map, search, navigation,
-│                           safety, account, assistant, offline maps + engine worker), manifest,
-│                           service worker, icons; offline/ holds the built WebAssembly engine
-├── tests/                  GoogleTest suite (175 cases), web/ unit tests (Node, 14), hand-written fixtures
-├── tools/benchmark.cpp     Dijkstra vs A* benchmark
+├── web/                    Web app: HTML, CSS, ES modules, manifest, service worker, icons
+├── tests/                  GoogleTest suite (191 cases), web/ unit tests (Node, 17), hand-written fixtures
+├── tools/                  benchmark.cpp (Dijkstra vs A*), evaluate_walks.py (shade evaluation)
 ├── scripts/                fetch_all.sh, per-dataset Overpass scripts, build_wasm.sh
 ├── data/                   Bundled Tempe extracts (ODbL)
-├── docs/                   ARCHITECTURE, API, DEPLOYMENT, images
+├── docs/                   REPORT, ARCHITECTURE, API, DEPLOYMENT, images
 ├── cmake/                  Dependencies, warnings, FindSodium
-├── .github/                CI (Linux + macOS, sanitizers, WebAssembly, Docker), CodeQL, Dependabot
+├── .github/                CI (GCC + Clang on Linux with sanitizers, macOS, WebAssembly, Docker), CodeQL, Dependabot
 └── Dockerfile              Production image (non-root, volume for accounts)
 ```
 
-## Limitations & next steps
+## Documentation
 
-- **Traffic** is live only: there are no historical speed profiles, so departures in the future use
-  free-flow speeds. **Turn restrictions** are not modelled (the fix is an edge-based graph).
-- **Shade accuracy** depends on the map: under 3 % of Tempe's buildings have a mapped height, so
-  heights are estimated; courtyards in multipolygons count as solid; awnings are not modelled.
-- **Sparse tags:** only 16 of 194 ASU buildings have mapped entrances, 15 fountains are mapped, and
-  lighting is tagged on about 11 % of walkways, so those features improve as OpenStreetMap does.
-- **Weather** is one forecast point for the whole map, up to 7 days ahead. Open-Meteo's free API is
-  for non-commercial use.
-- **Pavement heat** is a model, not a measurement: surface material is tagged on 56 % of walkways
-  (the rest use the usual material for the way type), and wind and material age are ignored.
-- **Offline** routes use no weather, traffic or pavement heat (those come from the server), and map
-  images are not stored for offline use (the OpenStreetMap tile policy forbids bulk downloads), so the
-  route is drawn over whatever tiles the browser still has cached.
-- **Scale:** plain Dijkstra/A\* suits a city. A state or country would need Contraction Hierarchies or
-  ALT landmarks, and several instances would need a shared database instead of SQLite.
-- Speech recognition and voice guidance are browser features: their unit-tested logic runs in
-  Node, but listening and speaking need a real phone (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
-- Glare uses the sun's position and the road's direction only: buildings, trees and hills that would
-  block a low sun are not considered for drivers.
+| Document | Contents |
+|---|---|
+| [**Technical report**](docs/REPORT.md) | The full write-up: motivation, methods for every feature with figures, evaluation and metrics, user guide, limitations |
+| [Architecture](docs/ARCHITECTURE.md) | Design notes, data structures, security model and testing strategy |
+| [API](docs/API.md) | Every HTTP endpoint |
+| [Deployment](docs/DEPLOYMENT.md) | Phones, hosting and capacity |
 
 ## Acknowledgements
 
@@ -359,3 +169,8 @@ Every endpoint: [docs/API.md](docs/API.md).
 Code is released under the [MIT License](LICENSE). The bundled map data is licensed separately under
 the [ODbL](data/README.md). See also [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md)
 and [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+For the detailed explanation of every feature, the evaluation and a complete user guide, read the
+**[Umbra technical report](docs/REPORT.md)**.

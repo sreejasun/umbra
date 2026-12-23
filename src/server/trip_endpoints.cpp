@@ -69,7 +69,7 @@ json info(const ApiContext& ctx) {
                {"edges", ctx.walk->network().graph().edge_count()},
                {"buildings", ctx.walk->shade_map().building_count()},
                {"trees", ctx.walk->shade_map().tree_count()},
-               {"waterStops", ctx.walk->stop_count()}};
+               {"waterStops", ctx.walk->stops().size()}};
   }
   return {{"region", {{"name", ctx.region.name},
                       {"timezone", ctx.region.timezone},

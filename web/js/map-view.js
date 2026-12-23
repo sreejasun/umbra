@@ -181,6 +181,7 @@ export class MapView {
     this.animationToken = null;
     this.exploredLayer.clearLayers();
     this.routeLayer.clearLayers();
+    this.routeFrame = null;
     this.clearStep();
   }
 
@@ -255,11 +256,15 @@ export class MapView {
     // Fade the search frontier so the routes read clearly on top of it.
     this.exploredLayer.eachLayer((dot) => dot.setStyle({ fillOpacity: 0.2 }));
 
-    if (fit) {
-      const bounds = L.latLngBounds(routes.flatMap((r) => r.geometry));
-      // Walks are short: frame them closely so shade colours and shadows (zoom >= 15) show.
-      if (bounds.isValid()) this.map.fitBounds(bounds, this.fitOptions(chosen?.runs ? 17 : 16));
-    }
+    const bounds = L.latLngBounds(routes.flatMap((r) => r.geometry));
+    // Walks are short: frame them closely so shade colours and shadows (zoom >= 15) show.
+    this.routeFrame = bounds.isValid() ? { bounds, maxZoom: chosen?.runs ? 17 : 16 } : null;
+    if (fit) this.refit();
+  }
+
+  /** Frame the drawn routes again, e.g. after the panel covering the map moved to the other side. */
+  refit() {
+    if (this.routeFrame) this.map.fitBounds(this.routeFrame.bounds, this.fitOptions(this.routeFrame.maxZoom));
   }
 
   /**
