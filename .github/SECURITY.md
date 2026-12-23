@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report security issues privately through GitHub's
-[**Report a vulnerability**](../../security/advisories/new) form, not in a public issue. Include
+[**Report a vulnerability**](https://github.com/sreejasun/umbra/security/advisories/new) form, not in a public issue. Include
 steps to reproduce and the impact. You can expect a reply within a week.
 
 ## What Umbra protects
@@ -19,5 +19,5 @@ steps to reproduce and the impact. You can expect a reply within a week.
 - **Secrets:** API keys are read from the environment or a git-ignored `.env`, never from the
   command line, never logged, never sent to the browser.
 
-Details: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#4-protecting-it) and
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#security).
+Details: [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md#4-protecting-it) and
+[docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#security).

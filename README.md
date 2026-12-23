@@ -24,6 +24,9 @@ for the same 0.5 mi. Evening shadows are drawn in purple.*
 
 > **Full documentation:** the [technical report](docs/REPORT.md) describes every feature, the models
 > and algorithms behind them, a measured evaluation and a step-by-step user guide.
+>
+> **Try it:** a hosted instance runs on a free cloud server and installs on a phone from the browser.
+> The link is private: contact me through [my GitHub profile](https://github.com/sreejasun) to get it.
 
 ## Features
 
@@ -121,7 +124,8 @@ Without them the server hides those features.
 ### Phone, hosting and other cities
 
 Run it on a phone through an HTTPS tunnel and **Add to Home Screen** (iPhone) or **Install app**
-(Android). The `Dockerfile` runs on any HTTPS container platform; see
+(Android). The `Dockerfile` runs on any HTTPS container platform; the public instance runs free on
+an Oracle Cloud VM and updates itself within minutes of each green push to `main`. See
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `scripts/fetch_all.sh` downloads the same data for any other
 city's bounding box ([report §6.1](docs/REPORT.md#61-installation)).
 
@@ -140,10 +144,11 @@ city's bounding box ([report §6.1](docs/REPORT.md#61-installation)).
 ├── tests/                  GoogleTest suite (191 cases), web/ unit tests (Node, 17), hand-written fixtures
 ├── tools/                  benchmark.cpp (Dijkstra vs A*), evaluate_walks.py (shade evaluation)
 ├── scripts/                fetch_all.sh, per-dataset Overpass scripts, build_wasm.sh
+├── deploy/oracle/          Public instance: Docker Compose + Caddy (HTTPS), auto-update and backup timers
 ├── data/                   Bundled Tempe extracts (ODbL)
 ├── docs/                   REPORT, ARCHITECTURE, API, DEPLOYMENT, images
 ├── cmake/                  Dependencies, warnings, FindSodium
-├── .github/                CI (GCC + Clang on Linux with sanitizers, macOS, WebAssembly, Docker), CodeQL, Dependabot
+├── .github/                CI, image publishing, CodeQL, Dependabot; contributing and security guides
 └── Dockerfile              Production image (non-root, volume for accounts)
 ```
 
@@ -167,7 +172,7 @@ city's bounding box ([report §6.1](docs/REPORT.md#61-installation)).
 ## License
 
 Code is released under the [MIT License](LICENSE). The bundled map data is licensed separately under
-the [ODbL](data/README.md). See also [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md)
+the [ODbL](data/README.md). See also [SECURITY.md](.github/SECURITY.md), [CONTRIBUTING.md](.github/CONTRIBUTING.md)
 and [CHANGELOG.md](CHANGELOG.md).
 
 ---

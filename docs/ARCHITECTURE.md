@@ -481,7 +481,10 @@ account may ask 20 questions an hour.
   how much of the map it covers, so routes are framed in the visible part and map controls move above it;
   when the desktop panel switches sides, `MapView.refit()` frames the route again.
 * **Route choices** come from the API's `alternatives`; `map-view.js` draws the others in grey
-  (clickable) and the selected one on top, by shade and sun for walks.
+  (clickable) and the selected one on top, by shade and sun for walks. The Start / Steps / Save
+  buttons appear only once there is a route. Leaving a trip for the map (`clearTrip()`) empties the
+  route panel and weather line and resets the departure to "Leave now", so opening Directions to a new
+  place without a start never shows the previous trip's routes.
 * **Settings** hold the account, emergency settings, the theme (System follows the device; Light and
   Dark set `data-theme` on `<html>`, which the CSS tokens key off) and Developer mode, which reveals
   the algorithm switch, the search animation and the engine statistics. Device preferences live in
@@ -572,8 +575,9 @@ background; the README states these limits plainly.
 `web/manifest.webmanifest` (name, icons, `display: standalone`) and the Apple meta tags in
 `index.html` (`apple-touch-icon`, `apple-mobile-web-app-capable`) let Safari add Umbra to the Home
 Screen, where it opens full-screen. `viewport-fit=cover` plus `env(safe-area-inset-*)` padding keeps the
-UI clear of the notch and the home indicator, and inputs are 16 px on phones so Safari does not zoom in
-when a search box gets focus.
+UI clear of the notch and the home indicator. Every text box (search, sign-in, emergency settings,
+the assistant) uses a 16 px font: Safari on iPhone zooms the whole page in when a smaller input gets
+focus, and does not zoom back out.
 
 `web/sw.js` is a service worker: app files are network-first (a new deploy shows on the next load, with
 the cached copy as an offline fallback), Leaflet and fonts from their CDNs are cache-first, and
@@ -585,6 +589,16 @@ written by `offline.js` and read only when the network fails. The server maps `.
 The `Dockerfile` builds the WebAssembly engine in the pinned Emscripten image and the server on Debian
 (GCC), and ships both with `web/` and `data/` in a slim runtime image, running as a non-root user and honouring `$PORT`, so it can be hosted behind HTTPS on any
 container platform. CI builds the image and smoke-tests it.
+
+**Deployment pipeline.** The public instance is one Oracle Cloud Always Free VM (1 GB RAM) running
+`deploy/oracle/compose.yaml`: Umbra (512 MB limit; it peaks near 120 MB) behind Caddy, which obtains
+and renews the HTTPS certificate. A push to `main` runs CI; when CI passes, `publish.yml` builds the
+image and pushes it to GitHub Container Registry as `:latest` and `:<commit>`. A systemd timer on the
+VM pulls `:latest` every five minutes and restarts the container only when the image changed, so
+deployment is pull-based: GitHub holds no SSH key or server address, and rolling back means pinning
+`UMBRA_IMAGE` to an earlier commit's tag. Accounts live in a Docker volume; a nightly timer takes an
+SQLite online backup, checks its integrity and keeps 14 days. API keys live only in a mode-600 file
+on the VM. Details: [DEPLOYMENT.md](DEPLOYMENT.md#oracle-cloud-always-free-the-public-instance).
 
 ## Concurrency
 

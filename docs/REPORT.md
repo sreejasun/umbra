@@ -55,6 +55,7 @@ UndefinedBehaviorSanitizer.
    15. [Offline routing with WebAssembly](#415-offline-routing-with-webassembly)
    16. [Ask Umbra: a tool-using assistant](#416-ask-umbra-a-tool-using-assistant)
    17. [Accounts, security and privacy](#417-accounts-security-and-privacy)
+   18. [Deployment and operations](#418-deployment-and-operations)
 5. [Evaluation](#5-evaluation)
    1. [Experimental setup](#51-experimental-setup)
    2. [Shade by time of day](#52-shade-by-time-of-day)
@@ -579,6 +580,43 @@ size and time limits. Map data and model output are inserted into the page as te
 Only the map's centre and bounding box are sent to weather and traffic providers, and logs omit query
 strings. API keys are read only from the environment.
 
+### 4.18 Deployment and operations
+
+Umbra is deployed for a small group of users on a single **Oracle Cloud Always Free** virtual machine
+(VM.Standard.E2.1.Micro: x86-64, 1 GB of memory, Ubuntu 24.04), at no cost. The capacity decision was
+made by measurement: under eight concurrent shade-aware walk, drive and water-stop requests the server
+peaked at about 120 MB resident memory, so the container is limited to 512 MB and a 2 GB swap file
+guards the rest of the machine.
+
+```mermaid
+flowchart LR
+    Dev[git push to main] --> CI[CI: builds, sanitizers,<br/>tests, Docker smoke test]
+    CI -- passes --> Pub[publish.yml: build image,<br/>push to GHCR :latest and :commit]
+    Pub --> GHCR[(GitHub Container<br/>Registry)]
+    Timer[VM timer, every 5 min] -- pulls --> GHCR
+    Timer --> App[Umbra container<br/>volume: accounts]
+    Caddy[Caddy: HTTPS,<br/>automatic certificates] --> App
+    Phone[Phones] --> Caddy
+    Nightly[Nightly backup timer] --> App
+```
+
+*Figure 19. Continuous deployment. Every change reaches users only after the full test suite passes.*
+
+* **Continuous deployment** is pull-based. When CI passes on `main`, a workflow builds the image and
+  publishes it to GitHub Container Registry, tagged `latest` and with the commit hash. A systemd timer
+  on the VM pulls `latest` every five minutes and restarts the container only when the image changed.
+  GitHub therefore holds no SSH key or server address, and a rollback is a one-line pin to an earlier
+  commit's tag.
+* **HTTPS** is terminated by Caddy, which obtains and renews Let's Encrypt certificates; Umbra runs with
+  HSTS, `Secure` cookies and client addresses taken from the proxy for rate limiting.
+* **Persistence and backups.** Accounts live in a Docker volume that survives restarts and updates. A
+  nightly timer takes an SQLite online backup (consistent while the server runs), verifies it with
+  `PRAGMA integrity_check` and keeps 14 days.
+* **Secrets** (Groq and HERE keys) exist only in a file readable by the administrator on the VM, never
+  in the repository or the CI system; the HERE monthly budget on the server is set below the free
+  allowance so that development use cannot push the account over it.
+* **Access.** The live instance is private: the address is shared individually rather than published.
+
 ---
 
 ## 5. Evaluation
@@ -712,7 +750,8 @@ interval for all users, so upstream usage does not grow with the number of users
 * **Continuous integration** on every change: Release builds with GCC, Debug builds with
   AddressSanitizer and UndefinedBehaviorSanitizer with both GCC and Clang, a macOS build, all with
   compiler warnings treated as errors; the WebAssembly build; a Docker image smoke test; the drive
-  benchmark (which fails if Dijkstra and A\* ever disagree); and CodeQL static analysis.
+  benchmark (which fails if Dijkstra and A\* ever disagree); and CodeQL static analysis. Only a
+  green run on `main` publishes a deployable image (Section 4.18).
 * **Size.** 8,667 lines of C++ in the engine and server, 3,028 lines of C++ tests, 3,376 lines of
   JavaScript and 887 lines of CSS, with no graph, geometry or routing libraries.
 
@@ -771,10 +810,14 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 
 Two optional features need keys in a `.env` file (never committed): `HERE_API_KEY` for live traffic
 and `GROQ_API_KEY` for Ask Umbra; without them those features are hidden. `scripts/build_wasm.sh`
-builds the offline engine. To use Umbra on a phone, serve it over HTTPS (for example through a tunnel)
-and choose **Add to Home Screen** (iPhone) or **Install app** (Android); hosting with Docker is
-described in [DEPLOYMENT.md](DEPLOYMENT.md). For another city, `scripts/fetch_all.sh` downloads the
-same data for any bounding box.
+builds the offline engine. For another city, `scripts/fetch_all.sh` downloads the same data for any
+bounding box.
+
+**On a phone.** Open the HTTPS address of a running instance and choose **Add to Home Screen** in
+Safari (iPhone) or **Install app** in Chrome (Android); Umbra then opens full-screen with its own icon.
+The author's hosted instance is private: contact the author for the link. To host your own, follow
+[DEPLOYMENT.md](DEPLOYMENT.md), which covers a free Oracle Cloud VM, any Docker platform, and an HTTPS
+tunnel to a laptop for quick tests.
 
 ### 6.2 Planning a walk
 
@@ -794,7 +837,7 @@ same data for any bounding box.
   <img src="images/mobile-settings.jpg" alt="Phone: Profile and settings" width="300">
 </p>
 
-*Figure 19. On a phone the route choices appear in a bottom sheet that can be dragged to three heights.*
+*Figure 20. On a phone the route choices appear in a bottom sheet that can be dragged to three heights.*
 
 ### 6.3 Route options
 
@@ -889,6 +932,8 @@ traffic* when live traffic is unavailable or the monthly request limit has been 
   plan limits throughput.
 * **Scale.** Plain Dijkstra/A\* suits a city; a state or country would need preprocessing such as
   Contraction Hierarchies or landmarks.
+* **Operations.** The hosted instance is a single small VM: no redundancy, backups kept on the same
+  machine, and an address tied to its public IP. It suits a handful of users, not a public launch.
 
 ---
 

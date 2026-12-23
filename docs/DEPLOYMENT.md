@@ -76,6 +76,42 @@ The image includes the offline engine (built in its WebAssembly stage), so **Set
 works out of the box. Running from source, build it once with `scripts/build_wasm.sh`; without it the
 Offline maps section is hidden.
 
+### Oracle Cloud Always Free (the public instance)
+
+The public instance runs on one Always Free **VM.Standard.E2.1.Micro** (x86-64, 1 GB RAM, Ubuntu
+24.04): Umbra peaked at about 120 MB with eight concurrent shade-aware walks, so the micro VM is
+enough for a handful of users. The files are in [deploy/oracle](../deploy/oracle):
+
+| File | Purpose |
+|---|---|
+| `compose.yaml` | Umbra (`ghcr.io/sreejasun/umbra:latest`, 512 MB limit, volume for accounts) behind Caddy |
+| `Caddyfile` | HTTPS with automatic Let's Encrypt certificates for `UMBRA_DOMAIN` |
+| `update.sh` + `umbra-update.timer` | Every 5 minutes: pull the newest image and restart only if it changed |
+| `backup.sh` + `umbra-backup.timer` | Nightly SQLite online backup with an integrity check; 14 days kept in `/var/backups/umbra` |
+| `install.sh` | One-time install of the above into `/opt/umbra` and systemd |
+
+**Continuous deployment.** When CI passes on `main`, [publish.yml](../.github/workflows/publish.yml)
+builds the image and pushes it to GitHub Container Registry as `:latest` and `:<commit>`; the VM's
+timer picks it up within five minutes. No SSH key or server address is stored in GitHub. To roll
+back, set `UMBRA_IMAGE=ghcr.io/sreejasun/umbra:<commit>` in `/opt/umbra/.env` and run
+`sudo systemctl start umbra-update`.
+
+**One-time setup** (a new VM):
+
+1. Console: create a VCN with *Create VCN with Internet Connectivity*, then the instance in its
+   public subnet with a public IPv4 address and your SSH public key. Add an ingress rule to the VCN's
+   default security list for TCP 80 and 443 from `0.0.0.0/0`.
+2. On the VM: a 2 GB swap file; `apt install docker.io docker-compose-v2 sqlite3 iptables-persistent`;
+   allow TCP 80 and 443 in iptables before Oracle's final `REJECT` rule and
+   `netfilter-persistent save` (Oracle's Ubuntu images block everything but SSH).
+3. Copy `deploy/oracle` to the VM and run `sudo ./install.sh <domain>`. With no domain of your own,
+   `<ip-with-dashes>.sslip.io` resolves to the VM's address.
+4. Put the keys in `/opt/umbra/umbra.env` (mode 600; `GROQ_API_KEY`, `HERE_API_KEY`,
+   `UMBRA_TRAFFIC_LIMIT`), then `sudo systemctl start umbra-update`.
+
+Restore a backup: `sudo docker compose -f /opt/umbra/compose.yaml stop umbra`, copy the file over
+`umbra.db` in the `umbra_umbra-data` volume (and delete `umbra.db-wal`), then start it again.
+
 ## 4. Protecting it
 
 The server already:

@@ -1,0 +1,5 @@
+# HTTPS for Umbra: Caddy obtains and renews a Let's Encrypt certificate for UMBRA_DOMAIN.
+{$UMBRA_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy umbra:8080
+}

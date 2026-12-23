@@ -5,6 +5,10 @@ All notable changes to Umbra. Dates are in UTC.
 ## [Unreleased]
 
 ### Added
+- **Public deployment** on an Oracle Cloud Always Free VM (`deploy/oracle`): Umbra behind Caddy with
+  automatic HTTPS, accounts on a persistent volume, nightly SQLite backups with an integrity check, and
+  continuous deployment: `publish.yml` pushes the image to GitHub Container Registry when CI passes on
+  `main`, and the VM pulls it within five minutes.
 - **Ask Umbra on Groq, and more useful:** streamed answers (server-sent events, with "Planning a
   walk…" progress), chat memory for follow-up questions, awareness of the trip on screen, route
   settings and saved places (passed to the model by name, never as coordinates), local times
@@ -81,6 +85,8 @@ All notable changes to Umbra. Dates are in UTC.
   instead of reusing the last known position, which could be stale.
 
 ### Changed
+- `CONTRIBUTING.md` and `SECURITY.md` moved into `.github/` (GitHub still shows them), leaving the
+  top level to the build, licence, changelog and README.
 - The app's name, page title and description lead with shade ("Shadiest walks. Fastest drives."),
   matching the README.
 - The assistant uses Groq's Chat Completions API (`GROQ_API_KEY`, `UMBRA_GROQ_MODEL`,

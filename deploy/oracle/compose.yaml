@@ -1,0 +1,35 @@
+# Umbra on one small VM: the app behind Caddy, which serves HTTPS with automatic certificates.
+# Lives in /opt/umbra next to:
+#   .env       UMBRA_DOMAIN=... (and optionally UMBRA_IMAGE=...)
+#   umbra.env  API keys (GROQ_API_KEY, HERE_API_KEY, ...), mode 600, never committed
+# See docs/DEPLOYMENT.md, "Oracle Cloud Always Free".
+services:
+  umbra:
+    image: ${UMBRA_IMAGE:-ghcr.io/sreejasun/umbra:latest}
+    restart: unless-stopped
+    env_file: umbra.env
+    environment:
+      UMBRA_HTTPS: "on"        # HSTS and Secure cookies: Caddy terminates TLS
+      UMBRA_TRUST_PROXY: "on"  # client IPs for rate limits come from Caddy's X-Forwarded-For
+    volumes:
+      - umbra-data:/app/var    # accounts (SQLite) and the HERE request count
+    mem_limit: 512m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      UMBRA_DOMAIN: ${UMBRA_DOMAIN:?set UMBRA_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data       # certificates
+      - caddy-config:/config
+    depends_on: [umbra]
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+volumes:
+  umbra-data:
+  caddy-data:
+  caddy-config:
