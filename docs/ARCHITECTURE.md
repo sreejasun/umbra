@@ -255,8 +255,8 @@ order: `building:levels` × 3.3 m + 1 m; type defaults (carport or roof 3.5 m, h
 
 where `sun_exposure` is the fraction of 5 m samples in direct sun, and the penalty is 0, 1.5 or 5
 (Shortest, Balanced, Most shade). Exposure is memoised per request and computed lazily inside the
-search's cost callback, so only edges that Dijkstra/A* actually relax pay for shadow tests (about
-15–20 ms per walk in Tempe). Since cost ≥ length, `haversine × 1.0` remains an admissible A* heuristic.
+search's cost callback, so only edges that Dijkstra/A* actually relax pay for shadow tests (a median
+of about 40 ms for a 1.7 km balanced walk in Tempe; see [REPORT.md](REPORT.md#56-computational-performance)). Since cost ≥ length, `haversine × 1.0` remains an admissible A* heuristic.
 The response also returns the plain shortest walk and splits both routes into shaded and sunny runs
 for drawing.
 

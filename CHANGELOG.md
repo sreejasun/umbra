@@ -19,6 +19,12 @@ All notable changes to Umbra. Dates are in UTC.
   questions about using the app are answered accurately. The chat strips Markdown bold and headings.
   Walk results leave out street lighting in daylight (the model read it as sunshine).
 - README: Ask Umbra screenshot; the phone settings screenshot now shows Offline maps.
+- **Technical report** (`docs/REPORT.md`): a research-paper-style write-up of every feature with
+  figures, an evaluation on real weather and a user guide. The README is now a summary that links to
+  it, led by an evening campus walk; new figures for dog-safe walks, night walks, water stops, best
+  time, glare, navigation, SOS and offline maps.
+- `tools/evaluate_walks.py`: reproducible evaluation of shade, pavement heat, lighting, water stops,
+  glare and latency on 300 random walks with the archived Open-Meteo weather of a chosen day.
 - **HERE request limit:** live traffic makes at most `UMBRA_TRAFFIC_LIMIT` requests a month
   (default 4,000, under HERE's free 5,000), at most a day's share per day, counted in a file that
   survives restarts (`UMBRA_TRAFFIC_USAGE`); past it, drives use normal-traffic times.
@@ -61,6 +67,7 @@ All notable changes to Umbra. Dates are in UTC.
   installable web app (PWA), Dockerfile, CodeQL and Dependabot.
 
 ### Fixed
+- Docs claimed a shade-aware walk takes 15–20 ms; measured, it is about 40 ms median for a 1.7 km walk.
 - Two GCC 15 warnings in the tests (a dangling `else` around a GoogleTest macro, a possible null
   dereference GCC could not rule out); GoogleTest's own warnings are silenced for its targets only.
 - Switching between Drive and Walk no longer starts the walk from the drive route's road: the points
