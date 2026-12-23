@@ -1,7 +1,7 @@
 {
-  "name": "Umbra: Fastest drives. Shadiest walks.",
+  "name": "Umbra: Shadiest walks. Fastest drives.",
   "short_name": "Umbra",
-  "description": "Turn-by-turn drives and shade-aware walks on Tempe's real map, with live weather.",
+  "description": "Shade-aware walks and turn-by-turn drives on Tempe's real map, with live weather and pavement heat.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

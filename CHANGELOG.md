@@ -79,6 +79,8 @@ All notable changes to Umbra. Dates are in UTC.
   instead of reusing the last known position, which could be stale.
 
 ### Changed
+- The app's name, page title and description lead with shade ("Shadiest walks. Fastest drives."),
+  matching the README.
 - The assistant uses Groq's Chat Completions API (`GROQ_API_KEY`, `UMBRA_GROQ_MODEL`,
   `UMBRA_GROQ_REASONING`, `UMBRA_GROQ_URL`) instead of xAI (`XAI_API_KEY`, `UMBRA_XAI_*` are gone).
   `/api/assistant` now streams `text/event-stream`.
