@@ -163,6 +163,23 @@ city's bounding box ([report §6.1](docs/REPORT.md#61-installation)).
 | [API](docs/API.md) | Every HTTP endpoint |
 | [Deployment](docs/DEPLOYMENT.md) | Phones, hosting and capacity |
 
+## Free-tier note
+
+The hosted instance runs entirely on free tiers, sized for a handful of testers:
+
+| Part | Service (free tier) | Limit that matters |
+|---|---|---|
+| Server | Oracle Cloud Always Free VM (1 GB RAM, a fraction of one CPU) | Measured about 8 walk plans/s and 23 drive plans/s: plenty for a few dozen people at once |
+| Ask Umbra | Groq API | 100 model calls a day for everyone, about 16-50 questions (each takes 2-6 calls) |
+| Live traffic | HERE | 5,000 requests a month; capped at 3,500 and shared by all users (one refresh every 15 min) |
+| Weather | Open-Meteo | Free for non-commercial use; one refresh every 10 min for everyone |
+| HTTPS, images, CI | Caddy + Let's Encrypt, GitHub Container Registry, GitHub Actions | Free for a public repository |
+| Map tiles | OpenStreetMap | Fine for light use; heavy traffic needs a tile provider |
+
+None of these limits is in the code: with a budget, a larger VM (throughput grows with CPU cores; an
+8-core laptop plans about 320 walks/s), a paid Groq or HERE plan and a tile provider raise each one.
+Details in [Deployment](docs/DEPLOYMENT.md#5-capacity) and [report §4.18](docs/REPORT.md#418-deployment-and-operations).
+
 ## Acknowledgements
 
 - Map data and tiles © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.

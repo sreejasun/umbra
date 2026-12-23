@@ -109,6 +109,11 @@ back, set `UMBRA_IMAGE=ghcr.io/sreejasun/umbra:<commit>` in `/opt/umbra/.env` an
 4. Put the keys in `/opt/umbra/umbra.env` (mode 600; `GROQ_API_KEY`, `HERE_API_KEY`,
    `UMBRA_TRAFFIC_LIMIT`), then `sudo systemctl start umbra-update`.
 
+**Keep it from being reclaimed.** Oracle may reclaim Always Free VMs that stay nearly idle for a week,
+and a server for a few users looks idle. Upgrading the account to Pay As You Go (Billing → Upgrade and
+Manage Payment) removes that; Always Free resources stay free. Add a budget with an email alert at $1
+(Billing → Budgets) so any charge is noticed at once.
+
 Restore a backup: `sudo docker compose -f /opt/umbra/compose.yaml stop umbra`, copy the file over
 `umbra.db` in the `umbra_umbra-data` volume (and delete `umbra.db-wal`), then start it again.
 
@@ -132,7 +137,7 @@ closed except for 80/443, and enable the CodeQL and Dependabot workflows in this
 
 ## 5. Capacity
 
-Measured on an 8-core laptop (Apple clang 21, `-O3`, rate limit off, ApacheBench, 32 concurrent
+**On a laptop.** Measured on an 8-core laptop (Apple clang 21, `-O3`, rate limit off, ApacheBench, 32 concurrent
 clients): about **2,150 drive routes/s**, **320 shade-aware walks/s** and **13,000 searches/s**
 from one process using ~40 MB of RAM for the map. An active user plans a route every 30 s or so,
 so one small instance serves hundreds of simultaneous users. Live weather and traffic are fetched
@@ -143,6 +148,31 @@ is the expensive part: each question costs model tokens, hence its per-account l
 Offline maps are a one-time 21 MB download per device. The server sends the files uncompressed; a CDN
 in front of it (such as Cloudflare, which compresses JSON by default) brings that to about 3 MB, the
 gzip size of the Tempe files.
+
+**On the free Oracle VM** (VM.Standard.E2.1.Micro: 1 GB, a fraction of one AMD EPYC core with bursts),
+measured with a second container on the same machine (rate limit and accounts off, 20 s per run):
+
+| Request | One at a time | Throughput, 1-16 concurrent clients |
+|---|---|---|
+| Walk with all three shade choices | 105 ms median | about 8 per second |
+| Drive with alternatives | 21 ms median | about 20-25 per second |
+
+Throughput does not grow with more clients: the VM's CPU share is the ceiling, and memory stays near
+130 MB. A person planning a trip every 30 s or so needs far less than one request per second, so a few
+dozen people at once still get answers in well under a second. The free tiers behind the live data are
+the other limits:
+
+- **Groq** (assistant): 100 model calls a day and 8,000 tokens a minute for the whole server. A question
+  takes 2 to 6 calls, so about 16-50 questions a day in total, on top of the 20 per hour per account.
+- **HERE** (traffic): 5,000 requests a month; `UMBRA_TRAFFIC_LIMIT` keeps the server under it, and one
+  refresh every 15 minutes serves every user.
+- **Open-Meteo** (weather): free for non-commercial use; one refresh every 10 minutes for everyone.
+- **OpenStreetMap tiles**: the public tile servers allow light use only; a larger audience needs a tile
+  provider (or self-hosted tiles).
+
+Each limit rises with a budget and no code change: a larger VM (throughput scales with cores, see the
+laptop numbers above), a paid Groq or HERE plan, a tile provider. Oracle's Always Free tier also offers
+Ampere A1 machines (up to 4 cores and 24 GB) when the region has capacity.
 
 To scale out, run more instances behind a load balancer: all map data is read-only. Accounts then
 need a shared database; the `UserStore` interface is where PostgreSQL would replace SQLite.

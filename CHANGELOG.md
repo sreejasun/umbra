@@ -23,6 +23,9 @@ All notable changes to Umbra. Dates are in UTC.
   questions about using the app are answered accurately. The chat strips Markdown bold and headings.
   Walk results leave out street lighting in daylight (the model read it as sunshine).
 - README: a narrated 90-second demo video under the description.
+- **Free-tier capacity, measured on the live VM:** about 8 walk plans/s and 20-25 drive plans/s; the
+  free quotas behind it (Groq 100 model calls a day, HERE, Open-Meteo, OpenStreetMap tiles) and how a
+  budget raises each. In the README (Free-tier note), the deployment guide and report §4.18.
 - README: Ask Umbra screenshot; the phone settings screenshot now shows Offline maps.
 - **Technical report** (`docs/REPORT.md`): a research-paper-style write-up of every feature with
   figures, an evaluation on real weather and a user guide. The README is now a summary that links to

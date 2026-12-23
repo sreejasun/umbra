@@ -617,6 +617,28 @@ flowchart LR
   allowance so that development use cannot push the account over it.
 * **Access.** The live instance is private: the address is shared individually rather than published.
 
+**Free-tier stack and capacity.** Every service in the deployment is used within a free tier, which
+bounds how many people it can serve:
+
+* *Compute:* the Oracle Always Free VM receives a fraction of one CPU. Measured on it, the server plans
+  about 8 walks per second (each with all three shade choices; 105 ms median one at a time) and about
+  20-25 drives per second, whatever the number of concurrent clients, using about 130 MB. Since a person
+  plans a trip every half minute or so, a few dozen simultaneous users are served in well under a second.
+* *Assistant:* Groq's free tier allows 100 model calls a day and 8,000 tokens a minute for the server. A
+  question takes two to six calls (Section 4.16), so the assistant answers roughly 16-50 questions a day
+  in total; this is the tightest limit.
+* *Live data:* HERE allows 5,000 traffic requests a month (the server caps itself below that) and
+  Open-Meteo is free for non-commercial use; both are fetched once per refresh for all users, so their
+  cost does not grow with users.
+* *Delivery:* GitHub Actions and GitHub Container Registry (free for public repositories), Caddy with
+  Let's Encrypt certificates, a free `sslip.io` host name and the public OpenStreetMap tile servers,
+  which allow light use only.
+
+None of these limits is in the code. With a budget, a larger VM raises throughput roughly in proportion
+to its cores (an 8-core laptop plans about 320 walks per second), paid Groq and HERE plans raise the
+assistant and traffic quotas, a tile provider replaces the public tiles, and more instances behind a load
+balancer scale further once accounts move from SQLite to a shared database such as PostgreSQL.
+
 ---
 
 ## 5. Evaluation
@@ -933,7 +955,8 @@ traffic* when live traffic is unavailable or the monthly request limit has been 
 * **Scale.** Plain Dijkstra/A\* suits a city; a state or country would need preprocessing such as
   Contraction Hierarchies or landmarks.
 * **Operations.** The hosted instance is a single small VM: no redundancy, backups kept on the same
-  machine, and an address tied to its public IP. It suits a handful of users, not a public launch.
+  machine, and an address tied to its public IP. It runs on free tiers whose quotas (Section 4.18), above
+  all the assistant's 100 model calls a day, suit a handful of users rather than a public launch.
 
 ---
 
